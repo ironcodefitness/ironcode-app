@@ -20,6 +20,26 @@ function esc(s) {
 function storeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function storeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 
+// ---------- theme (light by default) ----------
+function themeName() { return storeGet("theme") || "light"; }
+function applyTheme() {
+  const light = themeName() === "light";
+  document.documentElement.classList.toggle("light", light);
+  const bg = light ? "#EFF1EA" : "#0A0A0A";
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", bg);
+  if (TG) { try { TG.setHeaderColor(bg); TG.setBackgroundColor(bg); } catch {} }
+}
+function setTheme(t) { storeSet("theme", t); applyTheme(); }
+function themeSwitch() {
+  const t = themeName();
+  return `<div class="seg" role="radiogroup" aria-label="Тема"><button class="${t === "light" ? "on" : ""}" data-theme="light">Светлая тема</button><button class="${t === "dark" ? "on" : ""}" data-theme="dark">Тёмная тема</button></div>`;
+}
+function bindThemeSwitch(rerender) {
+  document.querySelectorAll("[data-theme]").forEach((b) => b.onclick = () => { setTheme(b.dataset.theme); rerender(); });
+}
+applyTheme();
+
 async function api(action, data = {}) {
   const headers = { "Content-Type": "application/json" };
   const sess = storeGet("session");
@@ -156,7 +176,8 @@ async function startLogin() {
 
 // ---------- router ----------
 async function boot() {
-  if (TG) { try { TG.ready(); TG.expand(); TG.setHeaderColor("#0A0A0A"); TG.setBackgroundColor("#0A0A0A"); } catch {} }
+  if (TG) { try { TG.ready(); TG.expand(); } catch {} }
+  applyTheme();
   if (!TG && !storeGet("session")) return renderLogin();
   loading();
   try {
@@ -245,7 +266,7 @@ function renderSchedule() {
     const busy = d.trainings.filter((t) => t.day === dd && t.people.some((p) => p.attendance !== "no")).length;
     const total = ((d.work_hours && d.work_hours[String(weekdayOf(dd))]) || []).length;
     days.push(`<button class="day ${dd === day ? "on" : ""} ${dd === state.today ? "today" : ""}" data-day="${dd}">
-      <span style="font-size:11px">${DOW_SHORT[weekdayOf(dd)]}</span><b>${dayNum(dd)}</b><small>${busy}${total ? "/" + Math.max(total, busy) : ""}</small></button>`);
+      <span style="font-size: 12px">${DOW_SHORT[weekdayOf(dd)]}</span><b>${dayNum(dd)}</b><small>${busy}${total ? "/" + Math.max(total, busy) : ""}</small></button>`);
   }
   const slots = slotsForDay(day);
   const busyCount = slots.filter((s) => s.people.length).length;
@@ -255,7 +276,7 @@ function renderSchedule() {
       <a class="icon-btn" href="#/tariffs" aria-label="Тарифы и рабочий график"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a></div>
     <div class="weeknav"><button data-week="-7">${I.left} Пред. неделя</button><button data-week="0">Сегодня</button><button data-week="7">След. неделя ${I.right}</button></div>
     <div class="days">${days.join("")}</div>
-    <div style="display:flex;gap:14px;padding:12px 4px 4px;font-size:12px;color:var(--muted)">
+    <div style="display:flex;gap:14px;padding:12px 4px 4px;font-size: 13px;color:var(--muted)">
       <span>Занято: ${busyCount}</span><span>Свободно: ${slots.length - busyCount}</span></div>
     ${awayLine}
     <div class="stack" style="margin-top:10px">${slots.length ? slots.map(slotHtml).join("") : `<div class="empty">В этот день нет рабочих часов. Их можно добавить в настройках (шестерёнка вверху).</div>`}</div>
@@ -299,7 +320,7 @@ function slotHtml(s) {
         <span class="n">${esc(p.name)} <span class="att ${p.attendance === "yes" ? "lime" : "muted"}">${p.attendance === "yes" ? "· придёт" : p.status === "done" ? "· прошла" : "· не ответил"}</span></span>
         <a class="mini" href="#/move/${p.pid}">Перенести</a>
         <button class="mini red" data-del="${p.pid}" data-name="${esc(p.name)}">Удалить</button></div>`).join("")}
-      ${s.absent.length ? `<div class="s red" style="font-size:12px;padding:6px 0">Не придёт: ${esc(s.absent.join(", "))}</div>` : ""}
+      ${s.absent.length ? `<div class="s red" style="font-size: 13px;padding:6px 0">Не придёт: ${esc(s.absent.join(", "))}</div>` : ""}
       <div class="btns" style="margin-top:10px">
         <a class="btn sm" href="#/workout/t/${s.training.id}">Начать тренировку</a>
         ${s.people.length < max ? `<button class="btn sm ghost" data-add="${s.time}">+ Клиент</button>` : ""}
@@ -325,7 +346,7 @@ async function addToSlotSheet(day, time) {
   const sh = openSheet(`<h2>Записать на ${esc(shortDay(day))}, ${time}</h2>
     <div class="muted" style="font-size:13px">Выберите клиента</div>
     <div class="chips wrap" style="margin-top:12px" id="pick">${list.map((c) => `<button class="chip wrap" data-id="${c.id}">${esc(c.name)}</button>`).join("") || '<span class="muted">Клиентов пока нет</span>'}</div>
-    <button class="switch-row" style="margin-top:16px" id="weekly"><span class="grow"><b>Каждую неделю</b><span class="muted" style="font-size:12px">Постоянное время: каждый ${esc(DOW_LONG[weekdayOf(day)].toLowerCase())} в ${time}</span></span><span class="switch" id="wsw"></span></button>
+    <button class="switch-row" style="margin-top:16px" id="weekly"><span class="grow"><b>Каждую неделю</b><span class="muted" style="font-size: 13px">Постоянное время: каждый ${esc(DOW_LONG[weekdayOf(day)].toLowerCase())} в ${time}</span></span><span class="switch" id="wsw"></span></button>
     <button class="btn block" style="margin-top:16px" id="save" disabled>Записать</button>`);
   sh.querySelectorAll("#pick [data-id]").forEach((b) => b.onclick = () => {
     picked = Number(b.dataset.id);
@@ -352,7 +373,7 @@ async function moveScreen(pid) {
     const days = [];
     for (let i = 0; i < 7; i++) {
       const dd = addDays(monday, i);
-      days.push(`<button class="day ${dd === st.day ? "on" : ""}" data-day="${dd}"><span style="font-size:11px">${DOW_SHORT[weekdayOf(dd)]}</span><b>${dayNum(dd)}</b></button>`);
+      days.push(`<button class="day ${dd === st.day ? "on" : ""}" data-day="${dd}"><span style="font-size: 12px">${DOW_SHORT[weekdayOf(dd)]}</span><b>${dayNum(dd)}</b></button>`);
     }
     const wh = (st.data.work_hours[String(weekdayOf(st.day))] || []);
     const trainings = st.data.trainings.filter((t) => t.day === st.day);
@@ -364,8 +385,8 @@ async function moveScreen(pid) {
       const same = st.day === src.t.day && time === src.t.time;
       const full = n >= max || same;
       const note = same ? "сейчас" : n === 0 ? "свободно" : full ? "занято" : `группа ${n}/${max}`;
-      return `<button class="day" style="height:56px;${time === st.time ? "background:var(--lime);color:#0A0A0A;border-color:var(--lime)" : full ? "opacity:.35;text-decoration:line-through" : ""}" ${full ? "disabled" : `data-time="${time}"`}>
-        <b style="font-size:15px">${time}</b><small style="font-size:11px">${note}</small></button>`;
+      return `<button class="day" style="height:56px;${time === st.time ? "background:var(--lime);color: var(--on-accent);border-color: var(--accent-text)" : full ? "opacity:.35;text-decoration:line-through" : ""}" ${full ? "disabled" : `data-time="${time}"`}>
+        <b style="font-size:15px">${time}</b><small style="font-size: 12px">${note}</small></button>`;
     }).join("");
     $app.innerHTML = `<div class="screen no-nav">${backHead("Перенос тренировки", `${src.p.name} · сейчас: ${shortDay(src.t.day)}, ${src.t.time}`, "#/schedule")}
       <div class="label">Новый день</div>
@@ -650,13 +671,13 @@ async function clientCard(id) {
   if (c.tariff === "pack") {
     const lastPack = d.payments.find((p) => p.period.startsWith("pack:"));
     payBlock = `<div class="sum" style="margin-top:4px"><span>Осталось тренировок</span>
-        <span style="display:flex;align-items:center;gap:8px"><button class="sq" data-pl="-1" aria-label="Минус одна">−</button><b class="display" style="font-size:20px;color:${c.pack_left <= 1 ? "var(--amber)" : "var(--lime)"}">${c.pack_left}</b><button class="sq" data-pl="1" aria-label="Плюс одна">+</button></span></div>
-      <div class="muted" style="font-size:12px;margin-top:6px">После каждой тренировки число уменьшается само. ${lastPack ? "Последняя оплата: " + dateTimeShort(lastPack.paid_at) : ""}</div>
+        <span style="display:flex;align-items:center;gap:8px"><button class="sq" data-pl="-1" aria-label="Минус одна">−</button><b class="display" style="font-size:20px;color:${c.pack_left <= 1 ? "var(--amber-text)" : "var(--accent-text)"}">${c.pack_left}</b><button class="sq" data-pl="1" aria-label="Плюс одна">+</button></span></div>
+      <div class="muted" style="font-size: 13px;margin-top:6px">После каждой тренировки число уменьшается само. ${lastPack ? "Последняя оплата: " + dateTimeShort(lastPack.paid_at) : ""}</div>
       <button class="btn white block" style="margin-top:12px" id="pay">Оплатил новый пакет (${c.price} €)</button>`;
   } else {
     payBlock = periodPaid
-      ? `<div class="sum"><span><b>${esc(d.period_name[0].toUpperCase() + d.period_name.slice(1))} — оплачено</b><br><span class="muted" style="font-size:12px">${dateTimeShort(periodPaid.paid_at)} · ${periodPaid.amount} €</span></span><button class="mini" id="unpay" data-p="${periodPaid.id}">Отменить</button></div>`
-      : `<div class="sum"><span><b>${esc(d.period_name[0].toUpperCase() + d.period_name.slice(1))} — не оплачено</b><br><span class="amber" style="font-size:12px">${c.price} € ${c.tariff === "online" ? "· в конце месяца" : "· на последней тренировке месяца"}</span></span><button class="btn white sm" id="pay">Оплатил</button></div>`;
+      ? `<div class="sum"><span><b>${esc(d.period_name[0].toUpperCase() + d.period_name.slice(1))} — оплачено</b><br><span class="muted" style="font-size: 13px">${dateTimeShort(periodPaid.paid_at)} · ${periodPaid.amount} €</span></span><button class="mini" id="unpay" data-p="${periodPaid.id}">Отменить</button></div>`
+      : `<div class="sum"><span><b>${esc(d.period_name[0].toUpperCase() + d.period_name.slice(1))} — не оплачено</b><br><span class="amber" style="font-size: 13px">${c.price} € ${c.tariff === "online" ? "· в конце месяца" : "· на последней тренировке месяца"}</span></span><button class="btn white sm" id="pay">Оплатил</button></div>`;
   }
   const rules = d.rules;
   $app.innerHTML = `<div class="screen no-nav">
@@ -665,30 +686,30 @@ async function clientCard(id) {
     ${!c.linked ? `<div class="card warn"><b>Клиент ещё не подключён к боту</b><div class="muted" style="font-size:13px;margin:6px 0 10px;line-height:1.45">Отправьте ему личную ссылку. Когда он нажмёт «Старт», он подключится к этой карточке.</div>
       ${d.invite_link ? `<button class="btn sm" id="copy-inv">Скопировать ссылку</button>` : '<span class="muted">Ссылка появится после подключения бота</span>'}</div>` : ""}
 
-    <button class="card switch-row" style="width:100%;margin-top:10px;${c.away ? "background:#1F1A10;border-color:#4A3A14" : ""}" id="away" role="switch" aria-checked="${c.away}">
-      <span class="grow"><b>${c.away ? "Отсутствует" : "Ходит по расписанию"}</b><span class="muted" style="font-size:12px">${c.away ? "Скрыт из расписания, его время свободно. Нажмите, когда вернётся." + (c.away_note ? " (" + esc(c.away_note) + ")" : "") : "Нажмите, если клиент уезжает или на паузе"}</span></span>
+    <button class="card switch-row" style="width:100%;margin-top:10px;${c.away ? "background:var(--warn-bg);border-color:var(--warn-line)" : ""}" id="away" role="switch" aria-checked="${c.away}">
+      <span class="grow"><b>${c.away ? "Отсутствует" : "Ходит по расписанию"}</b><span class="muted" style="font-size: 13px">${c.away ? "Скрыт из расписания, его время свободно. Нажмите, когда вернётся." + (c.away_note ? " (" + esc(c.away_note) + ")" : "") : "Нажмите, если клиент уезжает или на паузе"}</span></span>
       <span class="switch amber ${c.away ? "on" : ""}"></span></button>
 
     ${formHtml(d.form)}
 
-    <div class="label">Тариф <span class="total" style="letter-spacing:0">${c.price} €<span class="muted" style="font-family:Inter;font-size:12px"> / ${c.tariff === "pack" ? "пакет" : "мес"}</span></span></div>
+    <div class="label">Тариф <span class="total" style="letter-spacing:0">${c.price} €<span class="muted" style="font-family:Inter;font-size: 13px"> / ${c.tariff === "pack" ? "пакет" : "мес"}</span></span></div>
     <div class="seg" role="radiogroup" aria-label="Тариф">${tariffs.map(([k, t, p]) => `<button role="radio" aria-checked="${c.tariff === k}" class="${c.tariff === k && c.status !== "new" ? "on" : ""}" data-tariff="${k}">${t}<small>${p}</small></button>`).join("")}</div>
     ${c.tariff === "pack" ? `<div class="seg" style="margin-top:8px"><button class="${c.pack_size === 8 ? "on" : ""}" data-pack="8">8 трен. · ${prices.pack8} €</button><button class="${c.pack_size === 12 ? "on" : ""}" data-pack="12">12 трен. · ${prices.pack12} €</button></div>` : ""}
-    <div class="card" style="margin-top:8px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:12px">+${prices.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>
+    <div class="card" style="margin-top:8px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size: 13px">+${prices.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>
 
     <div class="label">Оплата</div>
     <div class="card">${payBlock}</div>
 
     ${c.tariff !== "online" ? `<div class="label">Расписание <button id="edit-rules">Изменить</button></div>
     <div class="card">${rules.length ? rules.map((r) => `<div style="padding:4px 0"><b>${DOW_LONG[r.weekday]}</b> · ${r.time}</div>`).join("") : '<span class="muted">Постоянное время не задано</span>'}
-      ${d.next.length ? `<div class="muted" style="font-size:12px;margin-top:10px">Ближайшие: ${d.next.slice(0, 4).map((t) => `${shortDay(t.day)} ${t.time}${t.attendance === "no" ? " (не придёт)" : ""}`).join(" · ")}</div>` : ""}</div>` : ""}
+      ${d.next.length ? `<div class="muted" style="font-size: 13px;margin-top:10px">Ближайшие: ${d.next.slice(0, 4).map((t) => `${shortDay(t.day)} ${t.time}${t.attendance === "no" ? " (не придёт)" : ""}`).join(" · ")}</div>` : ""}</div>` : ""}
 
     <div class="label">Программы <button id="add-prog">+ Добавить</button></div>
     <div class="list">${d.programs.length ? d.programs.map((p) => `<a class="row" href="#/workout/c/${c.id}?p=${p.id}"><span class="grow"><span class="t">${esc(p.name)}</span><span class="s">${p.count} упр.${p.last_used ? " · последняя: " + shortDay(p.last_used) : ""}</span></span>${I.right}</a>`).join("") : '<div class="empty">Программ пока нет</div>'}</div>
     <a class="btn block" style="margin-top:10px" href="#/workout/c/${c.id}">Рабочие веса</a>
 
     <div class="label">Заметки</div>
-    <div class="stack">${d.notes.map((n) => `<div class="card" style="display:flex;gap:10px"><span style="flex:1"><span style="font-size:14px;line-height:1.45;white-space:pre-line">${esc(n.text)}</span><br><span class="dim" style="font-size:11px">${dateTimeShort(n.created_at)}</span></span><button class="x" data-note="${n.id}" aria-label="Удалить заметку">${I.trash}</button></div>`).join("")}</div>
+    <div class="stack">${d.notes.map((n) => `<div class="card" style="display:flex;gap:10px"><span style="flex:1"><span style="font-size:14px;line-height:1.45;white-space:pre-line">${esc(n.text)}</span><br><span class="dim" style="font-size: 12px">${dateTimeShort(n.created_at)}</span></span><button class="x" data-note="${n.id}" aria-label="Удалить заметку">${I.trash}</button></div>`).join("")}</div>
     <div style="display:flex;gap:8px;margin-top:10px"><input class="input" id="note" placeholder="Новая заметка…" aria-label="Новая заметка" style="min-width:0"><button class="btn" id="add-note">Добавить</button></div>
 
     <div class="label">Ещё</div>
@@ -784,11 +805,11 @@ async function paymentsScreen(period) {
     <div class="card"><div class="sum"><span class="muted" style="font-size:13px">Получено</span><span class="muted" style="font-size:13px">ожидается ${d.expected} €</span></div>
       <div class="display lime" style="font-size:30px;margin:6px 0 10px">${d.received} €</div>
       <div class="progress"><div style="width:${pct}%;background:var(--lime)"></div></div>
-      <div class="amber" style="font-size:12px;margin-top:10px">Не оплатили: ${d.unpaid.length} · ${d.owed} €</div></div>
-    <div class="label" style="color:var(--amber)">Не оплатили</div>
+      <div class="amber" style="font-size: 13px;margin-top:10px">Не оплатили: ${d.unpaid.length} · ${d.owed} €</div></div>
+    <div class="label" style="color: var(--amber-text)">Не оплатили</div>
     <div class="list">${d.unpaid.length ? d.unpaid.map((c) => `<div class="row"><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s amber">${esc(c.tariff_text)} · ${esc(c.due)}</span></a>
       <b>${c.price} €</b><button class="btn white sm" data-pay="${c.id}">Оплатил</button></div>`).join("") : '<div class="empty">Все оплатили</div>'}</div>
-    <div class="label" style="color:var(--lime)">Оплатили</div>
+    <div class="label" style="color: var(--accent-text)">Оплатили</div>
     <div class="list">${d.paid.length ? d.paid.map((c) => `<div class="row"><span class="lime">${I.check}</span><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)} · ${dateTimeShort(c.date)}</span></a>
       <b>${c.amount} €</b><button class="x" data-unpay="${c.payment_id}" aria-label="Отменить оплату">${I.x}</button></div>`).join("") : '<div class="empty">Пока никто</div>'}</div>
   </div>${nav("payments")}`;
@@ -821,7 +842,7 @@ async function broadcastScreen(preset) {
       ${all ? "" : `<div class="chips wrap" style="margin-top:12px">${list.map((c) => `<button class="chip wrap ${sel.has(c.id) ? "on" : ""}" data-c="${c.id}">${esc(c.name)}</button>`).join("") || '<span class="muted">Нет подключённых клиентов</span>'}</div>`}
       <label class="field"><span>Сообщение</span><textarea class="input" id="msg" rows="5" placeholder="Напишите сообщение…">${esc(window.__bmsg || "")}</textarea></label>
       <div class="chips wrap" style="margin-top:8px">${templates.map((t, i) => `<button class="chip wrap" data-t="${i}">${esc(t.replace(/: $/, ""))}</button>`).join("")}</div>
-      <p class="muted" style="font-size:12px;margin:14px 4px 6px">Клиент увидит: «Сообщение от тренера: …»</p>
+      <p class="muted" style="font-size: 13px;margin:14px 4px 6px">Клиент увидит: «Сообщение от тренера: …»</p>
       <button class="btn block" id="send" ${n ? "" : "disabled"}>${all ? `Отправить всем (${n})` : `Отправить выбранным (${n})`}</button>
     </div>${nav("broadcast")}`;
     const ta = document.getElementById("msg");
@@ -853,14 +874,15 @@ async function tariffsScreen() {
   const rows = [["2x", "Зал · 2 раза в неделю", st.counts["2x"]], ["3x", "Зал · 3 раза в неделю", st.counts["3x"]], ["online", "Онлайн-ведение", st.counts.online]];
   const inp = (k) => `<label style="display:flex;align-items:center;gap:4px;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card2)">
     <input inputmode="numeric" data-price="${k}" value="${p[k]}" aria-label="Цена" style="width:52px;border:none;background:transparent;color:var(--text);font-size:17px;font-weight:700;text-align:right;outline:none"><span class="muted">€</span></label>`;
-  $app.innerHTML = `<div class="screen no-nav">${backHead("Настройки", "Тарифы и рабочий график", "#/payments")}
+  $app.innerHTML = `<div class="screen no-nav">${backHead("Настройки", "Тарифы и рабочий график", "#/schedule")}
+    <div class="label">Оформление</div>${themeSwitch()}
     <div class="label">Тарифы (цена в месяц)</div>
-    <div class="stack">${rows.map(([k, t, n]) => `<div class="card" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b>${t}</b><br><span class="lime" style="font-size:12px">${n} клиентов</span></span>${inp(k)}</div>`).join("")}
-    <div class="card" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b>Питание</b> (доплата)<br><span class="lime" style="font-size:12px">${st.counts.nutrition} клиентов</span></span>${inp("nutrition")}</div>
-    <div class="card"><b>Пакет тренировок</b> <span class="muted" style="font-size:12px">— исключение, ${st.counts.pack} кл.</span>
+    <div class="stack">${rows.map(([k, t, n]) => `<div class="card" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b>${t}</b><br><span class="lime" style="font-size: 13px">${n} клиентов</span></span>${inp(k)}</div>`).join("")}
+    <div class="card" style="display:flex;align-items:center;gap:12px"><span style="flex:1"><b>Питание</b> (доплата)<br><span class="lime" style="font-size: 13px">${st.counts.nutrition} клиентов</span></span>${inp("nutrition")}</div>
+    <div class="card"><b>Пакет тренировок</b> <span class="muted" style="font-size: 13px">— исключение, ${st.counts.pack} кл.</span>
       <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><span style="flex:1">8 трен.</span>${inp("pack8")}</div>
       <div style="display:flex;gap:8px;margin-top:8px;align-items:center"><span style="flex:1">12 трен.</span>${inp("pack12")}</div></div></div>
-    <div class="card" style="margin-top:10px;font-size:13px;line-height:1.5;color:#C9C9C9">Оплата за месяц — на последней тренировке месяца, на которую клиент придёт. Если он отметил «не приду», бот попросит оплатить на ближайшей тренировке.</div>
+    <div class="card" style="margin-top:10px;font-size:13px;line-height:1.5;color: var(--soft)">Оплата за месяц — на последней тренировке месяца, на которую клиент придёт. Если он отметил «не приду», бот попросит оплатить на ближайшей тренировке.</div>
     <div class="label">Рабочий график</div>
     <div class="muted" style="font-size:13px;margin:0 4px 8px">Время через запятую. Из этого строятся свободные слоты.</div>
     <div class="stack">${[1, 2, 3, 4, 5, 6, 7].map((w) => `<label class="card" style="display:flex;align-items:center;gap:10px;padding:10px 14px"><b style="width:28px">${DOW_SHORT[w]}</b>
@@ -868,10 +890,11 @@ async function tariffsScreen() {
     <label class="field"><span>Максимум человек в группе</span><input class="input" id="gmax" inputmode="numeric" value="${me.settings.group_max}"></label>
     <div class="label">Правила для клиентов</div>
     <textarea class="input" id="rules" rows="12" aria-label="Правила для клиентов" style="font-size:14px">${esc(me.settings.rules || "")}</textarea>
-    <div class="muted" style="font-size:12px;margin:6px 4px 0">Новые клиенты принимают эти правила при регистрации.</div>
+    <div class="muted" style="font-size: 13px;margin:6px 4px 0">Новые клиенты принимают эти правила при регистрации.</div>
     <button class="btn block" style="margin-top:16px" id="save">Сохранить</button>
     <div class="card" style="margin-top:16px;display:flex;justify-content:space-between;align-items:baseline"><span class="muted">Всего в месяц</span><span class="total">${st.total} €</span></div>
   </div>`;
+  bindThemeSwitch(tariffsScreen);
   document.getElementById("save").onclick = async () => {
     const prices = { ...p };
     $app.querySelectorAll("[data-price]").forEach((i) => { prices[i.dataset.price] = Number(String(i.value).replace(/\D/g, "")) || 0; });
@@ -906,7 +929,7 @@ async function clientHome() {
   } else if (n.attendance === "no") {
     hero = `<div class="card"><div class="label" style="margin:0 0 8px">Вы отметили: не приду</div><b>${esc(shortDay(n.day))} · ${n.time}</b>
       <div class="muted" style="font-size:14px;margin:6px 0 12px">Тренер получил уведомление.</div>
-      <button class="btn ghost block" style="border-color:var(--lime);color:var(--lime)" data-att="yes" data-pid="${n.id}">Всё-таки приду</button></div>`;
+      <button class="btn ghost block" style="border-color: var(--accent-text);color: var(--accent-text)" data-att="yes" data-pid="${n.id}">Всё-таки приду</button></div>`;
   } else {
     hero = `<section class="hero"><div class="top"><span class="cap">Следующая тренировка</span><span class="pill">${esc(relDay(n.day))}</span></div>
       <div><div class="big">${n.time}</div><div style="font-weight:600;margin-top:4px">${esc(humanDay(n.day))}</div></div>
@@ -918,14 +941,14 @@ async function clientHome() {
   if (d.client.status !== "new") {
     if (P.tariff === "pack") {
       const pct = Math.round((P.pack_left / P.pack_size) * 100);
-      pay = `<section class="card ${P.due ? "warn" : ""}"><div class="sum"><span class="label" style="margin:0">Абонемент · ${P.pack_size} трен.</span>${P.due ? '<span class="amber" style="font-size:12px;font-weight:600">Скоро оплата</span>' : ""}</div>
-        <div style="display:flex;align-items:baseline;gap:6px;margin:10px 0"><span class="display" style="font-size:32px">${P.pack_left}</span><span style="color:#C9C9C9">из ${P.pack_size} тренировок осталось</span></div>
+      pay = `<section class="card ${P.due ? "warn" : ""}"><div class="sum"><span class="label" style="margin:0">Абонемент · ${P.pack_size} трен.</span>${P.due ? '<span class="amber" style="font-size: 13px;font-weight:600">Скоро оплата</span>' : ""}</div>
+        <div style="display:flex;align-items:baseline;gap:6px;margin:10px 0"><span class="display" style="font-size:32px">${P.pack_left}</span><span style="color: var(--soft)">из ${P.pack_size} тренировок осталось</span></div>
         <div class="progress"><div style="width:${pct}%;${P.due ? "" : "background:var(--lime)"}"></div></div></section>`;
     } else {
       const title = P.paid ? `${P.period_name[0].toUpperCase() + P.period_name.slice(1)} — оплачено` : P.due_today ? "Оплата сегодня" : `${P.text}`;
       const text = P.paid ? `Спасибо! Абонемент: ${esc(P.text)}.` : P.due_today ? `Сегодня оплата абонемента за ${esc(P.period_name)}: ${P.price} €.` : `Оплата за следующий месяц — на последней тренировке месяца.`;
-      pay = `<section class="card ${P.due_today && !P.paid ? "warn" : ""}"><div class="sum"><span class="label" style="margin:0">Абонемент</span>${P.due_today && !P.paid ? '<span class="amber" style="font-size:12px;font-weight:600">Оплата сегодня</span>' : P.paid ? '<span class="lime" style="font-size:12px;font-weight:600">Оплачено</span>' : ""}</div>
-        <div class="display" style="font-size:22px;margin:10px 0 4px">${esc(title)}</div><div style="color:#C9C9C9;font-size:14px;line-height:1.4">${text}</div></section>`;
+      pay = `<section class="card ${P.due_today && !P.paid ? "warn" : ""}"><div class="sum"><span class="label" style="margin:0">Абонемент</span>${P.due_today && !P.paid ? '<span class="amber" style="font-size: 13px;font-weight:600">Оплата сегодня</span>' : P.paid ? '<span class="lime" style="font-size: 13px;font-weight:600">Оплачено</span>' : ""}</div>
+        <div class="display" style="font-size:22px;margin:10px 0 4px">${esc(title)}</div><div style="color: var(--soft);font-size:14px;line-height:1.4">${text}</div></section>`;
     }
   }
   const week = [];
@@ -933,17 +956,19 @@ async function clientHome() {
     const dd = addDays(d.today, i);
     const t = d.trainings.find((x) => x.day === dd);
     const cls = t ? (t.attendance === "no" ? "" : (n && t.id === n.id ? "on" : "train")) : "";
-    week.push(`<div class="day ${cls}" style="height:58px${t && t.attendance === "no" ? ";text-decoration:line-through;opacity:.5" : ""}"><span style="font-size:11px">${DOW_SHORT[weekdayOf(dd)]}</span><b style="font-size:15px">${dayNum(dd)}</b></div>`);
+    week.push(`<div class="day ${cls}" style="height:58px${t && t.attendance === "no" ? ";text-decoration:line-through;opacity:.5" : ""}"><span style="font-size: 12px">${DOW_SHORT[weekdayOf(dd)]}</span><b style="font-size:15px">${dayNum(dd)}</b></div>`);
   }
   const unread = d.notifications.length;
   $app.innerHTML = `<div class="screen no-nav">
-    <div class="head"><img class="logo" src="${LOGO}" alt="Iron Code Fitness"><div class="grow"><div class="display" style="font-size:15px">IRON CODE</div><div class="lime" style="font-size:12px;font-weight:600;letter-spacing:1.5px">FITNESS</div></div>
+    <div class="head"><img class="logo" src="${LOGO}" alt="Iron Code Fitness"><div class="grow"><div class="display" style="font-size:15px">IRON CODE</div><div class="lime" style="font-size: 13px;font-weight:600;letter-spacing:1.5px">FITNESS</div></div>
       <a class="icon-btn" href="#/reminders" aria-label="Напоминания">${I.bell}${unread ? '<span class="dot"></span>' : ""}</a></div>
     <p class="muted" style="margin:14px 0 0">Привет,</p><h1 style="font-size:28px;margin-bottom:16px">${esc(d.client.name)}</h1>
     <div class="stack">${hero}${pay}</div>
     ${d.pay.tariff !== "online" && d.client.status !== "new" ? `<div class="label">Ближайшие 7 дней</div><div class="days">${week.join("")}</div>` : ""}
     <a class="btn ghost block" style="margin-top:24px" href="#/rules">Правила тренировок</a>
+    <div style="margin-top:12px">${themeSwitch()}</div>
   </div>`;
+  bindThemeSwitch(clientHome);
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     const r = await run(() => api("attend", { pid: Number(b.dataset.pid), value: b.dataset.att }));
@@ -965,14 +990,14 @@ async function clientReminders() {
 function formHtml(f) {
   if (!f) return "";
   if (!f.done) return `<div class="label">Анкета</div><div class="card muted" style="font-size:14px">Клиент ещё не заполнил анкету.</div>`;
-  const row = (k, v, cls = "") => `<div style="padding:6px 0;border-bottom:1px solid #222"><div class="muted" style="font-size:12px">${k}</div><div class="${cls}" style="font-size:14px;line-height:1.45;white-space:pre-line">${esc(v || "—")}</div></div>`;
+  const row = (k, v, cls = "") => `<div style="padding:6px 0;border-bottom:1px solid var(--div)"><div class="muted" style="font-size: 13px">${k}</div><div class="${cls}" style="font-size:14px;line-height:1.45;white-space:pre-line">${esc(v || "—")}</div></div>`;
   return `<div class="label">Анкета</div><div class="card" style="padding-top:6px;padding-bottom:6px">
-    ${f.phone ? `<div style="padding:6px 0;border-bottom:1px solid #222"><div class="muted" style="font-size:12px">Телефон</div><a class="lime" style="font-size:14px" href="tel:${esc(f.phone.replace(/[^\d+]/g, ""))}">${esc(f.phone)}</a></div>` : ""}
+    ${f.phone ? `<div style="padding:6px 0;border-bottom:1px solid var(--div)"><div class="muted" style="font-size: 13px">Телефон</div><a class="lime" style="font-size:14px" href="tel:${esc(f.phone.replace(/[^\d+]/g, ""))}">${esc(f.phone)}</a></div>` : ""}
     ${row("Возраст", f.age)}${row("Рост и вес", f.height_weight)}${row("Цель", f.goal)}${row("Опыт тренировок", f.experience)}
     ${row("Травмы, болезни, ограничения", f.health || "Нет", f.health ? "amber" : "")}
     ${row("Лекарства и препараты", f.meds || "Не принимает", f.meds ? "amber" : "")}
     ${row("Ведение по питанию", f.nutrition_interest ? "Интересует" : "Не интересует")}
-    <div style="padding:6px 0"><div class="muted" style="font-size:12px">Правила</div><div class="lime" style="font-size:14px">${f.rules_accepted_at ? "Приняты " + dateTimeShort(f.rules_accepted_at) : "Не приняты"}</div></div></div>`;
+    <div style="padding:6px 0"><div class="muted" style="font-size: 13px">Правила</div><div class="lime" style="font-size:14px">${f.rules_accepted_at ? "Приняты " + dateTimeShort(f.rules_accepted_at) : "Не приняты"}</div></div></div>`;
 }
 
 // ---------- client onboarding: questionnaire + rules ----------
