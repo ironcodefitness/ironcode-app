@@ -362,14 +362,17 @@ async function handleBot(update: any) {
       const invited = await q(db.from("clients").select("*").eq("id", Number(idStr)).eq("invite", inv ?? "").is("tg_id", null).maybeSingle());
       if (invited) {
         client = await q(db.from("clients").update({ tg_id: from.id, tg_username: from.username ?? null }).eq("id", invited.id).select("*").single());
-        await sendToTrainer(`${client.name} подключился к приложению.`);
+        await sendToTrainer(`${client.name} подключился к боту и заполняет анкету.`);
       }
     }
     if (!client) {
       client = await q(db.from("clients").insert({ tg_id: from.id, tg_username: from.username ?? null, name: fullName, status: "new" }).select("*").single());
-      await sendToTrainer(`Новый клиент: ${fullName}${from.username ? " (@" + from.username + ")" : ""}.\nОткройте его карточку в приложении и укажите тариф и расписание.`, { reply_markup: appButton(s, "Открыть приложение") });
     }
-    await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Это приложение Iron Code Fitness. Здесь будут приходить напоминания о тренировках и оплате.`, reply_markup: appButton(s) });
+    if (!client.form_done) {
+      await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Это приложение Iron Code Fitness.\n\nЧтобы начать, заполните короткую анкету и примите правила тренировок — нажмите кнопку ниже.`, reply_markup: appButton(s, "Заполнить анкету") });
+      return;
+    }
+    await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Здесь будут приходить напоминания о тренировках и оплате.`, reply_markup: appButton(s) });
     return;
   }
   await tg("sendMessage", { chat_id: from.id, text: "Откройте приложение кнопкой ниже.", reply_markup: appButton(s) });
@@ -436,8 +439,34 @@ async function handleApi(req: Request) {
 }
 
 async function clientAction(action: string, b: any, s: any, me: any, tgId: number) {
-  if (action === "me") return { role: me ? "client" : "guest", bot_username: s.bot_username, name: me?.name ?? null };
+  if (action === "me") return { role: me ? "client" : "guest", bot_username: s.bot_username, name: me?.name ?? null, form_done: !!me?.form_done, today: madridNow().date };
   if (!me) fail(403, "Сначала нажмите Start в боте");
+  if (action === "rules") return { rules: s.rules, accepted_at: me.rules_accepted_at };
+  if (action === "onboard") {
+    const f = b.form ?? {};
+    const str = (v: unknown, max = 500) => String(v ?? "").trim().slice(0, max);
+    const name = str(f.name, 80);
+    if (!name || !str(f.phone) || !str(f.age) || !str(f.goal) || !str(f.experience)) fail(400, "Заполните все обязательные поля");
+    if (!b.accept) fail(400, "Нужно принять правила");
+    const patch = {
+      name, phone: str(f.phone, 40), age: str(f.age, 10), height_weight: str(f.height_weight, 40), goal: str(f.goal, 200),
+      experience: str(f.experience, 60), health: str(f.health, 1000) || null, meds: f.meds_yes ? (str(f.meds, 1000) || "да") : null,
+      nutrition_interest: !!f.nutrition, form_done: true, rules_accepted_at: new Date().toISOString(),
+    };
+    await q(db.from("clients").update(patch).eq("id", me.id));
+    const lines = [
+      `Новый клиент: ${name}${me.tg_username ? " (@" + me.tg_username + ")" : ""}`,
+      `Телефон: ${patch.phone}`, `Возраст: ${patch.age}`, patch.height_weight ? `Рост и вес: ${patch.height_weight}` : "",
+      `Цель: ${patch.goal}`, `Опыт: ${patch.experience}`,
+      `Здоровье: ${patch.health ?? "без ограничений"}`, `Препараты: ${patch.meds ?? "нет"}`,
+      `Питание: ${patch.nutrition_interest ? "интересует" : "не интересует"}`, "Правила приняты ✅",
+      "", "Откройте карточку клиента и укажите тариф и расписание.",
+    ].filter((x) => x !== "");
+    await sendToTrainer(lines.join("\n"), { reply_markup: appButton(s, "Открыть приложение") });
+    await db.from("notifications").insert({ client_id: me.id, kind: "info", text: "Анкета заполнена, правила приняты. Тренер скоро добавит ваше расписание." });
+    return { ok: true };
+  }
+  if (!me.form_done) fail(403, "Сначала заполните анкету");
   if (action === "home") {
     const today = madridNow().date;
     const trainings = await clientTrainings(me.id, today, addDays(today, 13));
@@ -464,7 +493,7 @@ async function clientAction(action: string, b: any, s: any, me: any, tgId: numbe
 async function clientSummary(c: any, s: any, period: string, paidSet: Set<string>) {
   return {
     id: c.id, name: c.name, status: c.status, tariff: c.tariff, nutrition: c.nutrition, pack_size: c.pack_size,
-    pack_left: c.pack_left, away: c.away, away_note: c.away_note, linked: !!c.tg_id, tg_username: c.tg_username,
+    pack_left: c.pack_left, away: c.away, away_note: c.away_note, linked: !!c.tg_id, tg_username: c.tg_username, form_done: c.form_done,
     price: priceOf(c, s.prices), tariff_text: tariffText(c),
     paid: c.tariff === "pack" ? c.pack_left > 1 : paidSet.has(`${c.id}:${period}`),
   };
@@ -474,7 +503,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
   const today = madridNow().date;
   switch (action) {
     case "me":
-      return { role: "trainer", bot_username: s.bot_username, name: s.trainer_name, settings: { prices: s.prices, work_hours: s.work_hours, group_max: s.group_max }, today };
+      return { role: "trainer", bot_username: s.bot_username, name: s.trainer_name, settings: { prices: s.prices, work_hours: s.work_hours, group_max: s.group_max, rules: s.rules }, today };
 
     case "schedule": {
       const from = String(b.from ?? today), to = String(b.to ?? addDays(today, 6));
@@ -579,6 +608,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         rules, next, payments: pays,
         programs: programs.map((p: any) => ({ id: p.id, name: p.name, last_used: p.last_used, count: p.exercises?.length ?? 0 })),
         notes, prices: s.prices,
+        form: { done: c.form_done, phone: c.phone, age: c.age, height_weight: c.height_weight, goal: c.goal, experience: c.experience, health: c.health, meds: c.meds, nutrition_interest: c.nutrition_interest, rules_accepted_at: c.rules_accepted_at },
       };
     }
 
@@ -742,6 +772,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       if (b.prices) patch.prices = b.prices;
       if (b.work_hours) patch.work_hours = b.work_hours;
       if (b.group_max) patch.group_max = Number(b.group_max);
+      if (typeof b.rules === "string" && b.rules.trim()) patch.rules = b.rules.trim();
       await q(db.from("settings").update(patch).eq("id", 1));
       return { ok: true };
     }

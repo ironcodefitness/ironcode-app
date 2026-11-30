@@ -179,7 +179,9 @@ function route() {
   window.scrollTo(0, 0);
   if (state.me.role === "guest") return renderGuest();
   if (state.me.role === "client") {
+    if (!state.me.form_done) return onboardingScreen();
     if (page === "reminders") return clientReminders();
+    if (page === "rules") return rulesScreen();
     return clientHome();
   }
   switch (page) {
@@ -603,11 +605,12 @@ async function clientsScreen() {
     const q = clientsUi.q.toLowerCase();
     const list = cs.filter(f).filter((c) => !q || c.name.toLowerCase().includes(q));
     document.getElementById("clist").innerHTML = list.length ? list.map((c) => {
-      const badge = c.status === "new" ? '<span class="badge solid">Новый</span>'
+      const badge = c.linked && !c.form_done ? '<span class="badge grey">Анкета</span>'
+        : c.status === "new" ? '<span class="badge solid">Новый</span>'
         : c.away ? '<span class="badge grey">Отсутствует</span>'
         : c.tariff === "pack" ? `<span class="badge ${c.pack_left <= 1 ? "warn" : "ok"}">Осталось ${c.pack_left}</span>`
         : c.paid ? '<span class="badge ok">Оплачено</span>' : '<span class="badge warn">Не оплачено</span>';
-      const sub = c.status === "new" ? "Укажите тариф и расписание" : `${c.tariff_text} · ${c.price} €${c.schedule_text ? " · " + c.schedule_text : ""}`;
+      const sub = c.linked && !c.form_done ? "Ещё заполняет анкету" : c.status === "new" ? "Укажите тариф и расписание" : `${c.tariff_text} · ${c.price} €${c.schedule_text ? " · " + c.schedule_text : ""}`;
       return `<a class="row" href="#/client/${c.id}"><span class="avatar ${c.away ? "off" : ""}">${esc(initials(c.name))}</span>
         <span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(sub)}</span></span>${badge}</a>`;
     }).join("") : '<div class="empty">Никого не найдено</div>';
@@ -665,6 +668,8 @@ async function clientCard(id) {
     <button class="card switch-row" style="width:100%;margin-top:10px;${c.away ? "background:#1F1A10;border-color:#4A3A14" : ""}" id="away" role="switch" aria-checked="${c.away}">
       <span class="grow"><b>${c.away ? "Отсутствует" : "Ходит по расписанию"}</b><span class="muted" style="font-size:12px">${c.away ? "Скрыт из расписания, его время свободно. Нажмите, когда вернётся." + (c.away_note ? " (" + esc(c.away_note) + ")" : "") : "Нажмите, если клиент уезжает или на паузе"}</span></span>
       <span class="switch amber ${c.away ? "on" : ""}"></span></button>
+
+    ${formHtml(d.form)}
 
     <div class="label">Тариф <span class="total" style="letter-spacing:0">${c.price} €<span class="muted" style="font-family:Inter;font-size:12px"> / ${c.tariff === "pack" ? "пакет" : "мес"}</span></span></div>
     <div class="seg" role="radiogroup" aria-label="Тариф">${tariffs.map(([k, t, p]) => `<button role="radio" aria-checked="${c.tariff === k}" class="${c.tariff === k && c.status !== "new" ? "on" : ""}" data-tariff="${k}">${t}<small>${p}</small></button>`).join("")}</div>
@@ -861,6 +866,9 @@ async function tariffsScreen() {
     <div class="stack">${[1, 2, 3, 4, 5, 6, 7].map((w) => `<label class="card" style="display:flex;align-items:center;gap:10px;padding:10px 14px"><b style="width:28px">${DOW_SHORT[w]}</b>
       <input class="input" data-wh="${w}" value="${esc((wh[String(w)] || []).join(", "))}" placeholder="выходной" style="height:40px;font-size:14px"></label>`).join("")}</div>
     <label class="field"><span>Максимум человек в группе</span><input class="input" id="gmax" inputmode="numeric" value="${me.settings.group_max}"></label>
+    <div class="label">Правила для клиентов</div>
+    <textarea class="input" id="rules" rows="12" aria-label="Правила для клиентов" style="font-size:14px">${esc(me.settings.rules || "")}</textarea>
+    <div class="muted" style="font-size:12px;margin:6px 4px 0">Новые клиенты принимают эти правила при регистрации.</div>
     <button class="btn block" style="margin-top:16px" id="save">Сохранить</button>
     <div class="card" style="margin-top:16px;display:flex;justify-content:space-between;align-items:baseline"><span class="muted">Всего в месяц</span><span class="total">${st.total} €</span></div>
   </div>`;
@@ -875,7 +883,7 @@ async function tariffsScreen() {
       work_hours[i.dataset.wh] = [...new Set(times.map((t) => t.padStart(5, "0")))].sort();
     });
     if (bad) return toast("Время пишите так: 08:00, 09:30");
-    if (await run(() => api("settings_save", { prices, work_hours, group_max: Number(document.getElementById("gmax").value) || 3 }), "Сохранено")) { sched.data = null; tariffsScreen(); }
+    if (await run(() => api("settings_save", { prices, work_hours, group_max: Number(document.getElementById("gmax").value) || 3, rules: document.getElementById("rules").value }), "Сохранено")) { sched.data = null; tariffsScreen(); }
   };
 }
 
@@ -934,6 +942,7 @@ async function clientHome() {
     <p class="muted" style="margin:14px 0 0">Привет,</p><h1 style="font-size:28px;margin-bottom:16px">${esc(d.client.name)}</h1>
     <div class="stack">${hero}${pay}</div>
     ${d.pay.tariff !== "online" && d.client.status !== "new" ? `<div class="label">Ближайшие 7 дней</div><div class="days">${week.join("")}</div>` : ""}
+    <a class="btn ghost block" style="margin-top:24px" href="#/rules">Правила тренировок</a>
   </div>`;
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
@@ -951,6 +960,105 @@ async function clientReminders() {
   $app.innerHTML = `<div class="screen no-nav">${backHead("Напоминания", "", "#/home")}
     <div class="stack">${d.notifications.length ? d.notifications.map((x) => `<div class="card notif">${icon(x.kind)}<span class="body"><span class="txt">${esc(x.text)}</span><span class="when">${dateTimeShort(x.created_at)}</span></span></div>`).join("") : '<div class="empty">Пока напоминаний нет</div>'}</div>
   </div>`;
+}
+
+function formHtml(f) {
+  if (!f) return "";
+  if (!f.done) return `<div class="label">Анкета</div><div class="card muted" style="font-size:14px">Клиент ещё не заполнил анкету.</div>`;
+  const row = (k, v, cls = "") => `<div style="padding:6px 0;border-bottom:1px solid #222"><div class="muted" style="font-size:12px">${k}</div><div class="${cls}" style="font-size:14px;line-height:1.45;white-space:pre-line">${esc(v || "—")}</div></div>`;
+  return `<div class="label">Анкета</div><div class="card" style="padding-top:6px;padding-bottom:6px">
+    ${f.phone ? `<div style="padding:6px 0;border-bottom:1px solid #222"><div class="muted" style="font-size:12px">Телефон</div><a class="lime" style="font-size:14px" href="tel:${esc(f.phone.replace(/[^\d+]/g, ""))}">${esc(f.phone)}</a></div>` : ""}
+    ${row("Возраст", f.age)}${row("Рост и вес", f.height_weight)}${row("Цель", f.goal)}${row("Опыт тренировок", f.experience)}
+    ${row("Травмы, болезни, ограничения", f.health || "Нет", f.health ? "amber" : "")}
+    ${row("Лекарства и препараты", f.meds || "Не принимает", f.meds ? "amber" : "")}
+    ${row("Ведение по питанию", f.nutrition_interest ? "Интересует" : "Не интересует")}
+    <div style="padding:6px 0"><div class="muted" style="font-size:12px">Правила</div><div class="lime" style="font-size:14px">${f.rules_accepted_at ? "Приняты " + dateTimeShort(f.rules_accepted_at) : "Не приняты"}</div></div></div>`;
+}
+
+// ---------- client onboarding: questionnaire + rules ----------
+const ob = { step: 1, f: { name: "", phone: "", age: "", height_weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null };
+async function onboardingScreen() {
+  if (!ob.f.name && state.me.name) ob.f.name = state.me.name;
+  if (ob.step === 2) return obRules();
+  const f = ob.f;
+  const goals = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"];
+  const exps = ["Новичок", "Меньше года", "Больше года"];
+  const goalIsOther = f.goal && !goals.slice(0, 4).includes(f.goal);
+  $app.innerHTML = `<div class="screen no-nav">
+    <div class="head"><img class="logo" src="${LOGO}" alt=""><div class="grow"><div class="sub">Шаг 1 из 2</div><h1>Анкета</h1></div></div>
+    <p class="muted" style="margin:0 4px 8px;line-height:1.5;font-size:14px">Ответы увидит только тренер.</p>
+    <label class="field"><span>Имя и фамилия *</span><input class="input" data-k="name" value="${esc(f.name)}" autocomplete="name"></label>
+    <label class="field"><span>Телефон *</span><input class="input" data-k="phone" value="${esc(f.phone)}" inputmode="tel" autocomplete="tel" placeholder="+34 …"></label>
+    <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px">
+      <label class="field"><span>Возраст *</span><input class="input" data-k="age" value="${esc(f.age)}" inputmode="numeric"></label>
+      <label class="field"><span>Рост и вес</span><input class="input" data-k="height_weight" value="${esc(f.height_weight)}" placeholder="180 см, 80 кг"></label></div>
+    <div class="field"><span>Цель *</span><div class="chips wrap">${goals.map((g) => `<button class="chip wrap ${(g === "Другое" ? goalIsOther : f.goal === g) ? "on" : ""}" data-goal="${g}">${g}</button>`).join("")}</div>
+      ${goalIsOther ? `<input class="input" data-k="goal" value="${esc(f.goal === "Другое" ? "" : f.goal)}" placeholder="Напишите свою цель">` : ""}</div>
+    <div class="field"><span>Опыт тренировок *</span><div class="chips wrap">${exps.map((e) => `<button class="chip wrap ${f.experience === e ? "on" : ""}" data-exp="${e}">${e}</button>`).join("")}</div></div>
+    <label class="field"><span>Травмы, боли, болезни, ограничения по здоровью</span><textarea class="input" data-k="health" rows="3" placeholder="Если нет — оставьте пустым">${esc(f.health)}</textarea></label>
+    <div class="field"><span>Принимаете ли лекарства или препараты (гормональные, антидепрессанты и другие)?</span>
+      <div class="seg"><button class="${f.meds_yes ? "" : "on"}" data-meds="0">Нет</button><button class="${f.meds_yes ? "on" : ""}" data-meds="1">Да</button></div>
+      ${f.meds_yes ? `<textarea class="input" data-k="meds" rows="2" placeholder="Какие именно?">${esc(f.meds)}</textarea>` : ""}</div>
+    <div class="field"><span>Интересует ведение по питанию?</span>
+      <div class="seg"><button class="${f.nutrition ? "" : "on"}" data-nut="0">Нет</button><button class="${f.nutrition ? "on" : ""}" data-nut="1">Да</button></div></div>
+    <button class="btn block" style="margin-top:20px" id="next">Далее — правила</button>
+  </div>`;
+  $app.querySelectorAll("[data-k]").forEach((i) => i.oninput = () => { f[i.dataset.k] = i.value; });
+  $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { f.goal = b.dataset.goal; onboardingScreen(); });
+  $app.querySelectorAll("[data-exp]").forEach((b) => b.onclick = () => { f.experience = b.dataset.exp; onboardingScreen(); });
+  $app.querySelectorAll("[data-meds]").forEach((b) => b.onclick = () => { f.meds_yes = b.dataset.meds === "1"; onboardingScreen(); });
+  $app.querySelectorAll("[data-nut]").forEach((b) => b.onclick = () => { f.nutrition = b.dataset.nut === "1"; onboardingScreen(); });
+  document.getElementById("next").onclick = () => {
+    const missing = [];
+    if (!f.name.trim()) missing.push("имя");
+    if (!f.phone.trim()) missing.push("телефон");
+    if (!f.age.trim()) missing.push("возраст");
+    if (!f.goal.trim() || f.goal === "Другое") missing.push("цель");
+    if (!f.experience) missing.push("опыт");
+    if (f.meds_yes && !f.meds.trim()) missing.push("какие препараты");
+    if (missing.length) return toast("Заполните: " + missing.join(", "));
+    ob.step = 2; window.scrollTo(0, 0); obRules();
+  };
+}
+
+async function obRules() {
+  if (ob.rules === null) {
+    loading();
+    const r = await run(() => api("rules"));
+    if (!r) return;
+    ob.rules = r.rules;
+  }
+  let ok = false;
+  $app.innerHTML = `<div class="screen no-nav">
+    <div class="head"><button class="icon-btn" id="back" aria-label="Назад к анкете">${I.back}</button><div class="grow"><div class="sub">Шаг 2 из 2</div><h1>Правила</h1></div></div>
+    <div class="card" style="font-size:14px;line-height:1.55;white-space:pre-line">${esc(ob.rules)}</div>
+    <button class="card switch-row" style="width:100%;margin-top:12px" id="acc" role="checkbox" aria-checked="false">
+      <span class="grow"><b>Я прочитал и принимаю правила</b></span><span class="switch" id="accsw"></span></button>
+    <button class="btn block" style="margin-top:14px" id="done" disabled>Готово</button>
+  </div>`;
+  document.getElementById("back").onclick = () => { ob.step = 1; onboardingScreen(); };
+  document.getElementById("acc").onclick = () => {
+    ok = !ok;
+    document.getElementById("accsw").classList.toggle("on", ok);
+    document.getElementById("acc").setAttribute("aria-checked", String(ok));
+    document.getElementById("done").disabled = !ok;
+  };
+  document.getElementById("done").onclick = async () => {
+    const btn = document.getElementById("done");
+    btn.disabled = true;
+    const f = { ...ob.f, goal: ob.f.goal };
+    if (await run(() => api("onboard", { form: f, accept: true }), "Готово! Тренер получил анкету")) {
+      state.me.form_done = true; state.me.name = f.name; location.hash = "#/home"; route();
+    } else btn.disabled = false;
+  };
+}
+
+async function rulesScreen() {
+  loading();
+  const r = await run(() => api("rules"));
+  if (!r) return;
+  $app.innerHTML = `<div class="screen no-nav">${backHead("Правила", r.accepted_at ? "Вы приняли правила " + dateTimeShort(r.accepted_at) : "", "#/home")}
+    <div class="card" style="font-size:14px;line-height:1.55;white-space:pre-line">${esc(r.rules)}</div></div>`;
 }
 
 boot();
