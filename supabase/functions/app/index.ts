@@ -1,0 +1,816 @@
+// Iron Code Fitness — server.
+// One function handles three things:
+//   ?r=bot    — Telegram webhook (messages and button presses)
+//   ?r=cron   — runs every 15 minutes: builds the schedule, sends reminders
+//   ?r=setup  — connects the bot to this server (run once after the token is saved)
+//   otherwise — the app API (POST JSON {action, ...})
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
+const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+const FN_URL = `${SUPABASE_URL}/functions/v1/app`;
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type, apikey, authorization, x-session, x-init-data",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+};
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+class HttpError extends Error {
+  constructor(public status: number, msg: string) { super(msg); }
+}
+const fail = (status: number, msg: string): never => { throw new HttpError(status, msg); };
+
+async function q<T = any>(p: PromiseLike<{ data: T; error: any }>): Promise<T> {
+  const { data, error } = await p;
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ---------- dates (Europe/Madrid) ----------
+const TZ = "Europe/Madrid";
+function madridNow() {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date()).map((p) => [p.type, p.value]),
+  );
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  return { date, time: `${parts.hour}:${parts.minute}`, hour: Number(parts.hour) };
+}
+function addDays(d: string, n: number) {
+  const x = new Date(d + "T12:00:00Z");
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+function weekdayOf(d: string) {
+  const w = new Date(d + "T12:00:00Z").getUTCDay();
+  return w === 0 ? 7 : w;
+}
+const monthOf = (d: string) => d.slice(0, 7);
+function nextMonth(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+}
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const DOW = ["", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
+const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const monthName = (m: string) => MONTHS[Number(m.slice(5, 7)) - 1];
+function humanDay(d: string) {
+  return `${DOW[weekdayOf(d)]}, ${Number(d.slice(8, 10))} ${MONTHS_GEN[Number(d.slice(5, 7)) - 1]}`;
+}
+function billingMonth(today: string) {
+  // Payment collected at the end of a month is for the next month.
+  return Number(today.slice(8, 10)) >= 20 ? nextMonth(monthOf(today)) : monthOf(today);
+}
+
+// ---------- settings & prices ----------
+async function getSettings() {
+  return await q(db.from("settings").select("*").eq("id", 1).single());
+}
+function priceOf(c: any, prices: any) {
+  let base = 0;
+  if (c.tariff === "pack") base = c.pack_size === 8 ? prices.pack8 : prices.pack12;
+  else base = prices[c.tariff] ?? 0;
+  return base + (c.nutrition ? prices.nutrition : 0);
+}
+const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет" };
+function tariffText(c: any) {
+  const t = c.tariff === "pack" ? `Пакет ${c.pack_size} трен.` : TARIFF_LABEL[c.tariff];
+  return t + (c.nutrition ? " + питание" : "");
+}
+
+// ---------- telegram ----------
+async function tg(method: string, payload: Record<string, unknown>) {
+  if (!BOT_TOKEN) return null;
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  const j = await r.json().catch(() => null);
+  if (!j?.ok) console.log("telegram error", method, JSON.stringify(j));
+  return j;
+}
+function appButton(settings: any, text = "Открыть приложение") {
+  return { inline_keyboard: [[{ text, web_app: { url: settings.app_url } }]] };
+}
+async function sendToClient(client: any, text: string, kind: string, extra: Record<string, unknown> = {}) {
+  await db.from("notifications").insert({ client_id: client.id, kind, text });
+  if (client.tg_id) await tg("sendMessage", { chat_id: client.tg_id, text, ...extra });
+}
+async function sendToTrainer(text: string, extra: Record<string, unknown> = {}) {
+  const s = await getSettings();
+  if (s.trainer_tg_id) await tg("sendMessage", { chat_id: s.trainer_tg_id, text, ...extra });
+}
+function attendButtons(pid: number) {
+  return { inline_keyboard: [[{ text: "Приду", callback_data: `att:${pid}:yes` }, { text: "Не приду", callback_data: `att:${pid}:no` }]] };
+}
+
+// ---------- auth ----------
+function randomToken(bytes = 24) {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function hmac(key: ArrayBuffer | Uint8Array, data: string) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
+}
+async function verifyInitData(initData: string): Promise<number | null> {
+  if (!BOT_TOKEN || !initData) return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get("hash");
+  if (!hash) return null;
+  params.delete("hash");
+  const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
+  const secret = await hmac(new TextEncoder().encode("WebAppData"), BOT_TOKEN);
+  const sig = Array.from(await hmac(secret, check), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (sig !== hash) return null;
+  const authDate = Number(params.get("auth_date") ?? 0);
+  if (Date.now() / 1000 - authDate > 7 * 24 * 3600) return null;
+  try { return Number(JSON.parse(params.get("user") ?? "{}").id) || null; } catch { return null; }
+}
+async function newSession(tgId: number) {
+  const token = randomToken();
+  await q(db.from("app_sessions").insert({ token, tg_id: tgId }));
+  return token;
+}
+
+// ---------- schedule ----------
+async function getOrCreateTraining(day: string, time: string) {
+  const found = await q(db.from("trainings").select("id").eq("day", day).eq("time", time).maybeSingle());
+  if (found) return found.id as number;
+  const { data, error } = await db.from("trainings").insert({ day, time }).select("id").single();
+  if (error) { // created at the same moment by another request
+    const again = await q(db.from("trainings").select("id").eq("day", day).eq("time", time).single());
+    return again.id as number;
+  }
+  return data.id as number;
+}
+
+// Create trainings from the weekly rules for the coming weeks. Existing rows are never overwritten,
+// so a cancelled or moved training stays cancelled/moved.
+async function ensureSchedule(onlyClientId?: number) {
+  const today = madridNow().date;
+  let rq = db.from("schedule_rules").select("client_id, weekday, time, clients!inner(status, away, tariff)")
+    .eq("clients.status", "active").eq("clients.away", false).neq("clients.tariff", "online");
+  if (onlyClientId) rq = rq.eq("client_id", onlyClientId);
+  const rules = await q(rq);
+  for (let i = 0; i < 28; i++) {
+    const day = addDays(today, i);
+    const wd = weekdayOf(day);
+    for (const r of rules.filter((r: any) => r.weekday === wd)) {
+      const tid = await getOrCreateTraining(day, r.time);
+      await db.from("participations").upsert(
+        { training_id: tid, client_id: r.client_id, status: "planned", source: "rule" },
+        { onConflict: "training_id,client_id", ignoreDuplicates: true },
+      );
+    }
+  }
+}
+
+// Remove future rule-made trainings that no longer match the client's rules.
+async function pruneFuture(clientId: number) {
+  const today = madridNow().date;
+  const rules = await q(db.from("schedule_rules").select("weekday, time").eq("client_id", clientId));
+  const parts = await q(db.from("participations").select("id, source, status, trainings!inner(day, time)")
+    .eq("client_id", clientId).eq("source", "rule").eq("status", "planned").gte("trainings.day", today));
+  const drop = parts.filter((p: any) =>
+    !rules.some((r: any) => r.weekday === weekdayOf(p.trainings.day) && r.time === p.trainings.time)
+  ).map((p: any) => p.id);
+  if (drop.length) await q(db.from("participations").delete().in("id", drop));
+}
+
+async function clientTrainings(clientId: number, from: string, to: string) {
+  const rows = await q(db.from("participations")
+    .select("id, status, attendance, training_id, trainings!inner(day, time)")
+    .eq("client_id", clientId).in("status", ["planned", "done"])
+    .gte("trainings.day", from).lte("trainings.day", to));
+  return rows.map((r: any) => ({ id: r.id, status: r.status, attendance: r.attendance, training_id: r.training_id, day: r.trainings.day, time: r.trainings.time }))
+    .sort((a: any, b: any) => (a.day + a.time).localeCompare(b.day + b.time));
+}
+
+// Is this training the last one of the month that the client will attend?
+async function isLastOfMonth(clientId: number, day: string, time: string) {
+  const m = monthOf(day);
+  const list = await clientTrainings(clientId, `${m}-01`, `${m}-31`);
+  const attended = list.filter((t: any) => t.attendance !== "no");
+  const last = attended[attended.length - 1];
+  return !!last && last.day === day && last.time === time;
+}
+async function isPaid(clientId: number, period: string) {
+  const rows = await q(db.from("payments").select("id").eq("client_id", clientId).eq("period", period).limit(1));
+  return rows.length > 0;
+}
+
+// Payment line for a client on a given training day, or "".
+async function paymentNote(client: any, day: string, time: string, prices: any) {
+  if (client.tariff === "2x" || client.tariff === "3x") {
+    const next = nextMonth(monthOf(day));
+    if (await isLastOfMonth(client.id, day, time) && !(await isPaid(client.id, next))) {
+      return `Сегодня оплата абонемента за ${monthName(next)}: ${priceOf(client, prices)} €.`;
+    }
+  }
+  if (client.tariff === "pack" && client.pack_left <= 1) {
+    return `Сегодня последняя тренировка пакета. Оплата нового пакета: ${priceOf(client, prices)} €.`;
+  }
+  return "";
+}
+
+async function once(key: string) {
+  const { error } = await db.from("sent_log").insert({ key });
+  return !error;
+}
+
+// ---------- cron ----------
+async function runCron() {
+  const s = await getSettings();
+  const now = madridNow();
+  const today = now.date;
+  const tomorrow = addDays(today, 1);
+
+  if (await once(`schedule:${today}:${now.hour}`)) await ensureSchedule();
+
+  // Trainings that have passed (1 hour after start) become "done"; packs are counted down.
+  const past = await q(db.from("participations")
+    .select("id, client_id, attendance, counted, trainings!inner(day, time), clients!inner(tariff, pack_left)")
+    .eq("status", "planned").lte("trainings.day", today));
+  const nowMin = now.hour * 60 + Number(now.time.slice(3));
+  for (const p of past as any[]) {
+    const [h, m] = p.trainings.time.split(":").map(Number);
+    const passed = p.trainings.day < today || h * 60 + m + 60 <= nowMin;
+    if (!passed) continue;
+    if (p.attendance === "no") { await db.from("participations").update({ status: "cancelled" }).eq("id", p.id); continue; }
+    await db.from("participations").update({ status: "done", counted: true }).eq("id", p.id);
+    if (p.clients.tariff === "pack" && !p.counted) {
+      await db.from("clients").update({ pack_left: Math.max(0, p.clients.pack_left - 1) }).eq("id", p.client_id);
+    }
+  }
+
+  const listFor = async (day: string) =>
+    (await q(db.from("participations")
+      .select("id, attendance, client_id, trainings!inner(day, time), clients!inner(*)")
+      .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.away", false)))
+      .sort((a: any, b: any) => a.trainings.time.localeCompare(b.trainings.time));
+
+  // Morning: "today" reminders with the payment note.
+  if (now.hour >= 8 && now.hour < 13) {
+    for (const p of await listFor(today) as any[]) {
+      if (p.attendance === "no" || !p.clients.tg_id) continue;
+      if (!(await once(`morn:${p.id}`))) continue;
+      const pay = await paymentNote(p.clients, today, p.trainings.time, s.prices);
+      const text = `Сегодня тренировка в ${p.trainings.time}. Не пропусти!` + (pay ? `\n\n${pay}` : "");
+      await sendToClient(p.clients, text, pay ? "payment" : "training", p.attendance ? {} : { reply_markup: attendButtons(p.id) });
+    }
+  }
+  // Evening: "tomorrow" reminders to clients.
+  if (now.hour >= 18 && now.hour < 23) {
+    for (const p of await listFor(tomorrow) as any[]) {
+      if (p.attendance === "no" || !p.clients.tg_id) continue;
+      if (!(await once(`eve:${p.id}`))) continue;
+      await sendToClient(p.clients, `Завтра тренировка: ${humanDay(tomorrow)} в ${p.trainings.time}. Придёшь?`, "training",
+        { reply_markup: attendButtons(p.id) });
+    }
+  }
+  // Evening: tomorrow's list to the trainer.
+  if (now.hour >= 20 && now.hour < 23 && s.trainer_tg_id && (await once(`trainer:${tomorrow}`))) {
+    const list = await listFor(tomorrow) as any[];
+    const byTime = new Map<string, string[]>();
+    const payToday: string[] = [];
+    for (const p of list) {
+      if (p.attendance === "no") continue;
+      const arr = byTime.get(p.trainings.time) ?? [];
+      arr.push(p.clients.name);
+      byTime.set(p.trainings.time, arr);
+      if (await paymentNote(p.clients, tomorrow, p.trainings.time, s.prices)) payToday.push(p.clients.name);
+    }
+    let text = byTime.size
+      ? `Завтра, ${humanDay(tomorrow)} — тренировок: ${byTime.size}\n\n` +
+        [...byTime.entries()].map(([t, n]) => `${t} — ${n.join(" + ")}${n.length > 1 ? " (группа)" : ""}`).join("\n")
+      : `Завтра, ${humanDay(tomorrow)}, тренировок нет.`;
+    if (payToday.length) text += `\n\nОплата завтра: ${payToday.join(", ")}`;
+    await tg("sendMessage", { chat_id: s.trainer_tg_id, text, reply_markup: appButton(s, "Открыть расписание") });
+  }
+  // Online clients: reminder on the last day of the month.
+  if (now.hour >= 10 && addDays(today, 1).slice(0, 7) !== today.slice(0, 7)) {
+    const period = nextMonth(monthOf(today));
+    const online = await q(db.from("clients").select("*").eq("status", "active").eq("tariff", "online"));
+    for (const c of online as any[]) {
+      if (await isPaid(c.id, period) || !(await once(`online:${c.id}:${period}`))) continue;
+      await sendToClient(c, `Сегодня оплата за ${monthName(period)}: ${priceOf(c, s.prices)} €.`, "payment");
+    }
+  }
+  // Old login codes.
+  await db.from("login_codes").delete().lt("created_at", new Date(Date.now() - 3600_000).toISOString());
+  return { ok: true };
+}
+
+// ---------- bot ----------
+async function handleBot(update: any) {
+  const s = await getSettings();
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const [kind, pidStr, val] = String(cq.data ?? "").split(":");
+    if (kind === "att" && (val === "yes" || val === "no")) {
+      const res = await setAttendance(cq.from.id, Number(pidStr), val);
+      await tg("answerCallbackQuery", { callback_query_id: cq.id, text: res.message });
+      if (res.ok && cq.message) {
+        await tg("editMessageReplyMarkup", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+        await tg("sendMessage", { chat_id: cq.message.chat.id, text: res.message });
+      }
+    } else {
+      await tg("answerCallbackQuery", { callback_query_id: cq.id });
+    }
+    return;
+  }
+  const msg = update.message;
+  if (!msg?.from || msg.chat?.type !== "private") return;
+  const from = msg.from;
+  const text: string = msg.text ?? "";
+  const fullName = [from.first_name, from.last_name].filter(Boolean).join(" ") || from.username || "Клиент";
+
+  if (text.startsWith("/start")) {
+    const arg = text.split(" ")[1] ?? "";
+    // Login from the home-screen app.
+    if (arg.startsWith("login_")) {
+      const code = arg.slice(6);
+      const row = await q(db.from("login_codes").select("*").eq("code", code).maybeSingle());
+      if (!row) { await tg("sendMessage", { chat_id: from.id, text: "Ссылка для входа устарела. Нажмите «Войти» в приложении ещё раз." }); return; }
+      const token = await newSession(from.id);
+      await db.from("login_codes").update({ tg_id: from.id, token }).eq("code", code);
+      await tg("sendMessage", { chat_id: from.id, text: "Вход выполнен. Вернитесь в приложение." });
+      return;
+    }
+    // The first person to start the bot becomes the trainer.
+    if (!s.trainer_tg_id) {
+      await q(db.from("settings").update({ trainer_tg_id: from.id, trainer_name: fullName }).eq("id", 1));
+      await tg("sendMessage", { chat_id: from.id, text: `${from.first_name ?? ""}, вы подключены как тренер. Здесь будут приходить уведомления, а приложение открывается кнопкой ниже.`, reply_markup: appButton(s) });
+      return;
+    }
+    if (from.id === s.trainer_tg_id) {
+      await tg("sendMessage", { chat_id: from.id, text: "Вы тренер. Приложение открывается кнопкой ниже.", reply_markup: appButton(s) });
+      return;
+    }
+    let client = await q(db.from("clients").select("*").eq("tg_id", from.id).maybeSingle());
+    if (!client && arg.startsWith("inv_")) {
+      const [idStr, inv] = arg.slice(4).split("_");
+      const invited = await q(db.from("clients").select("*").eq("id", Number(idStr)).eq("invite", inv ?? "").is("tg_id", null).maybeSingle());
+      if (invited) {
+        client = await q(db.from("clients").update({ tg_id: from.id, tg_username: from.username ?? null }).eq("id", invited.id).select("*").single());
+        await sendToTrainer(`${client.name} подключился к приложению.`);
+      }
+    }
+    if (!client) {
+      client = await q(db.from("clients").insert({ tg_id: from.id, tg_username: from.username ?? null, name: fullName, status: "new" }).select("*").single());
+      await sendToTrainer(`Новый клиент: ${fullName}${from.username ? " (@" + from.username + ")" : ""}.\nОткройте его карточку в приложении и укажите тариф и расписание.`, { reply_markup: appButton(s, "Открыть приложение") });
+    }
+    await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Это приложение Iron Code Fitness. Здесь будут приходить напоминания о тренировках и оплате.`, reply_markup: appButton(s) });
+    return;
+  }
+  await tg("sendMessage", { chat_id: from.id, text: "Откройте приложение кнопкой ниже.", reply_markup: appButton(s) });
+}
+
+async function setAttendance(tgId: number, pid: number, value: "yes" | "no") {
+  const p = await q(db.from("participations").select("id, status, client_id, trainings!inner(day, time), clients!inner(*)").eq("id", pid).maybeSingle());
+  if (!p || p.clients.tg_id !== tgId) return { ok: false, message: "Тренировка не найдена" };
+  if (p.status !== "planned") return { ok: false, message: "Эта тренировка уже прошла или отменена" };
+  await q(db.from("participations").update({ attendance: value }).eq("id", pid));
+  const when = `${humanDay(p.trainings.day)}, ${p.trainings.time}`;
+  await sendToTrainer(`${p.clients.name} отметил: ${value === "yes" ? "придёт" : "не придёт"} — ${when}.`);
+  let message = value === "yes" ? `Отлично, ждём тебя: ${when}.` : `Понял, тренер получил уведомление: ${when}.`;
+  if (value === "no" && (p.clients.tariff === "2x" || p.clients.tariff === "3x")) {
+    const next = nextMonth(monthOf(p.trainings.day));
+    const m = monthOf(p.trainings.day);
+    const rest = (await clientTrainings(p.client_id, p.trainings.day, `${m}-31`)).filter((t: any) => t.attendance !== "no" && t.status === "planned");
+    if (!rest.length && !(await isPaid(p.client_id, next))) {
+      const s = await getSettings();
+      message += `\n\nВ этом месяце тренировок больше нет. Оплату за ${monthName(next)} (${priceOf(p.clients, s.prices)} €) нужно передать тренеру на ближайшей тренировке.`;
+    }
+  }
+  await db.from("notifications").insert({ client_id: p.client_id, kind: "attendance", text: value === "yes" ? `Вы отметили: приду — ${when}` : `Вы отметили: не приду — ${when}` });
+  return { ok: true, message };
+}
+
+// ---------- API ----------
+async function handleApi(req: Request) {
+  const body = await req.json().catch(() => ({}));
+  const action = String(body.action ?? "");
+  const s = await getSettings();
+
+  // Login (works without a session).
+  if (action === "login_start") {
+    if (!s.bot_username) fail(400, "Бот ещё не подключён");
+    const code = randomToken(8);
+    await q(db.from("login_codes").insert({ code }));
+    return { code, link: `https://t.me/${s.bot_username}?start=login_${code}` };
+  }
+  if (action === "login_poll") {
+    const row = await q(db.from("login_codes").select("token").eq("code", String(body.code ?? "")).maybeSingle());
+    if (row?.token) await db.from("login_codes").delete().eq("code", String(body.code));
+    return { token: row?.token ?? null };
+  }
+
+  // Who is calling?
+  let tgId: number | null = null;
+  let issued: string | null = null;
+  const sess = req.headers.get("x-session");
+  if (sess) {
+    const row = await q(db.from("app_sessions").select("tg_id").eq("token", sess).maybeSingle());
+    tgId = row?.tg_id ?? null;
+  }
+  if (!tgId) {
+    const id = await verifyInitData(req.headers.get("x-init-data") ?? "");
+    if (id) { tgId = id; issued = await newSession(id); }
+  }
+  if (!tgId) fail(401, "Нужно войти");
+  const isTrainer = s.trainer_tg_id === tgId;
+  const me = isTrainer ? null : await q(db.from("clients").select("*").eq("tg_id", tgId).maybeSingle());
+
+  const result = isTrainer ? await trainerAction(action, body, s) : await clientAction(action, body, s, me, tgId!);
+  return { ...(result ?? {}), ...(issued ? { session: issued } : {}) };
+}
+
+async function clientAction(action: string, b: any, s: any, me: any, tgId: number) {
+  if (action === "me") return { role: me ? "client" : "guest", bot_username: s.bot_username, name: me?.name ?? null };
+  if (!me) fail(403, "Сначала нажмите Start в боте");
+  if (action === "home") {
+    const today = madridNow().date;
+    const trainings = await clientTrainings(me.id, today, addDays(today, 13));
+    const upcoming = trainings.filter((t: any) => t.status === "planned");
+    const next = upcoming.find((t: any) => t.attendance !== "no") ?? upcoming[0] ?? null;
+    let pay: any = { tariff: me.tariff, text: tariffText(me), price: priceOf(me, s.prices) };
+    if (me.tariff === "pack") pay = { ...pay, pack_size: me.pack_size, pack_left: me.pack_left, due: me.pack_left <= 1 };
+    else {
+      const period = billingMonth(today);
+      pay = { ...pay, period, period_name: monthName(period), paid: await isPaid(me.id, period), current_paid: await isPaid(me.id, monthOf(today)) };
+      if (next && me.tariff !== "online") pay.due_today = next.day === today && !!(await paymentNote(me, next.day, next.time, s.prices));
+    }
+    const notes = await q(db.from("notifications").select("kind, text, created_at").eq("client_id", me.id).order("created_at", { ascending: false }).limit(30));
+    return { client: { name: me.name, status: me.status, away: me.away }, today, next, trainings: upcoming, pay, notifications: notes };
+  }
+  if (action === "attend") {
+    const r = await setAttendance(tgId, Number(b.pid), b.value === "no" ? "no" : "yes");
+    if (!r.ok) fail(400, r.message);
+    return { ok: true, message: r.message };
+  }
+  fail(400, "Неизвестное действие");
+}
+
+async function clientSummary(c: any, s: any, period: string, paidSet: Set<string>) {
+  return {
+    id: c.id, name: c.name, status: c.status, tariff: c.tariff, nutrition: c.nutrition, pack_size: c.pack_size,
+    pack_left: c.pack_left, away: c.away, away_note: c.away_note, linked: !!c.tg_id, tg_username: c.tg_username,
+    price: priceOf(c, s.prices), tariff_text: tariffText(c),
+    paid: c.tariff === "pack" ? c.pack_left > 1 : paidSet.has(`${c.id}:${period}`),
+  };
+}
+
+async function trainerAction(action: string, b: any, s: any): Promise<any> {
+  const today = madridNow().date;
+  switch (action) {
+    case "me":
+      return { role: "trainer", bot_username: s.bot_username, name: s.trainer_name, settings: { prices: s.prices, work_hours: s.work_hours, group_max: s.group_max }, today };
+
+    case "schedule": {
+      const from = String(b.from ?? today), to = String(b.to ?? addDays(today, 6));
+      const rows = await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, source, client_id, clients(name, tariff, away))")
+        .gte("day", from).lte("day", to).order("day").order("time"));
+      const trainings = rows.map((t: any) => ({
+        id: t.id, day: t.day, time: t.time,
+        people: (t.participations ?? []).filter((p: any) => p.status === "planned" || p.status === "done")
+          .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients?.name, status: p.status, attendance: p.attendance })),
+        cancelled: (t.participations ?? []).filter((p: any) => p.status === "cancelled" || (p.attendance === "no"))
+          .map((p: any) => ({ name: p.clients?.name })),
+      }));
+      const away = await q(db.from("clients").select("id, name, away_note").eq("away", true).eq("status", "active"));
+      return { today, from, to, trainings, work_hours: s.work_hours, group_max: s.group_max, away };
+    }
+
+    case "add_to_slot": {
+      const day = String(b.day), time = String(b.time), cid = Number(b.client_id);
+      if (b.weekly) {
+        await db.from("schedule_rules").upsert({ client_id: cid, weekday: weekdayOf(day), time }, { onConflict: "client_id,weekday,time", ignoreDuplicates: true });
+        await db.from("clients").update({ status: "active" }).eq("id", cid).eq("status", "new");
+      }
+      const tid = await getOrCreateTraining(day, time);
+      await q(db.from("participations").upsert({ training_id: tid, client_id: cid, status: "planned", attendance: null, source: b.weekly ? "rule" : "manual" }, { onConflict: "training_id,client_id" }));
+      if (b.weekly) await ensureSchedule(cid);
+      const c = await q(db.from("clients").select("*").eq("id", cid).single());
+      await sendToClient(c, b.weekly
+        ? `Вы записаны на постоянное время: каждый ${DOW[weekdayOf(day)]} в ${time}.`
+        : `Вы записаны на тренировку: ${humanDay(day)} в ${time}.`, "schedule");
+      return { ok: true };
+    }
+
+    case "move": {
+      const p = await q(db.from("participations").select("id, client_id, source, trainings!inner(day, time), clients!inner(*)").eq("id", Number(b.pid)).single());
+      const day = String(b.day), time = String(b.time);
+      if (b.all) {
+        const oldWd = weekdayOf(p.trainings.day);
+        await db.from("schedule_rules").delete().eq("client_id", p.client_id).eq("weekday", oldWd).eq("time", p.trainings.time);
+        await db.from("schedule_rules").upsert({ client_id: p.client_id, weekday: weekdayOf(day), time }, { onConflict: "client_id,weekday,time", ignoreDuplicates: true });
+        await db.from("participations").update({ status: "moved" }).eq("id", p.id);
+        await pruneFuture(p.client_id);
+        const tid = await getOrCreateTraining(day, time);
+        await q(db.from("participations").upsert({ training_id: tid, client_id: p.client_id, status: "planned", attendance: null, source: "rule" }, { onConflict: "training_id,client_id" }));
+        await ensureSchedule(p.client_id);
+        await sendToClient(p.clients, `Ваше расписание изменилось: вместо «${DOW_SHORT[oldWd]} ${p.trainings.time}» теперь каждый ${DOW[weekdayOf(day)]} в ${time}. Первая тренировка: ${humanDay(day)}.`, "schedule");
+      } else {
+        await db.from("participations").update({ status: "moved" }).eq("id", p.id);
+        const tid = await getOrCreateTraining(day, time);
+        await q(db.from("participations").upsert({ training_id: tid, client_id: p.client_id, status: "planned", attendance: null, source: "manual" }, { onConflict: "training_id,client_id" }));
+        await sendToClient(p.clients, `Тренировка перенесена: ${humanDay(p.trainings.day)} ${p.trainings.time} → ${humanDay(day)} в ${time}.`, "schedule");
+      }
+      return { ok: true };
+    }
+
+    case "remove": {
+      const p = await q(db.from("participations").select("id, trainings!inner(day, time), clients!inner(*)").eq("id", Number(b.pid)).single());
+      await q(db.from("participations").update({ status: "cancelled" }).eq("id", p.id));
+      if (b.notify !== false) await sendToClient(p.clients, `Тренировка ${humanDay(p.trainings.day)} в ${p.trainings.time} отменена.`, "schedule");
+      return { ok: true };
+    }
+
+    case "mark_attendance": {
+      await q(db.from("participations").update({ attendance: b.value === "no" ? "no" : b.value === "yes" ? "yes" : null }).eq("id", Number(b.pid)));
+      return { ok: true };
+    }
+
+    case "clients": {
+      const period = billingMonth(today);
+      const clients = await q(db.from("clients").select("*").neq("status", "archived").order("name"));
+      const pays = await q(db.from("payments").select("client_id, period").eq("period", period));
+      const paidSet = new Set(pays.map((p: any) => `${p.client_id}:${p.period}`));
+      const rules = await q(db.from("schedule_rules").select("client_id, weekday, time"));
+      const out = [];
+      for (const c of clients) {
+        const sum = await clientSummary(c, s, period, paidSet);
+        const r = rules.filter((x: any) => x.client_id === c.id).sort((a: any, z: any) => a.weekday - z.weekday);
+        (sum as any).schedule_text = r.length ? r.map((x: any) => DOW_SHORT[x.weekday]).join(", ") + " · " + [...new Set(r.map((x: any) => x.time))].join(", ") : "";
+        out.push(sum);
+      }
+      return { period, period_name: monthName(period), clients: out };
+    }
+
+    case "client_add": {
+      const name = String(b.name ?? "").trim();
+      if (!name) fail(400, "Введите имя");
+      const c = await q(db.from("clients").insert({ name, status: "active", tariff: b.tariff ?? "3x" }).select("*").single());
+      return { id: c.id };
+    }
+
+    case "client_get": {
+      const c = await q(db.from("clients").select("*").eq("id", Number(b.id)).single());
+      const period = billingMonth(today);
+      const pays = await q(db.from("payments").select("*").eq("client_id", c.id).order("paid_at", { ascending: false }).limit(12));
+      const paidSet = new Set(pays.map((p: any) => `${c.id}:${p.period}`));
+      const rules = await q(db.from("schedule_rules").select("weekday, time").eq("client_id", c.id).order("weekday"));
+      const programs = await q(db.from("programs").select("id, name, position, last_used, exercises(id)").eq("client_id", c.id).order("position"));
+      const notes = await q(db.from("notes").select("*").eq("client_id", c.id).order("created_at", { ascending: false }));
+      const next = (await clientTrainings(c.id, today, addDays(today, 13))).filter((t: any) => t.status === "planned").slice(0, 6);
+      return {
+        client: await clientSummary(c, s, period, paidSet), period, period_name: monthName(period),
+        invite_link: !c.tg_id && s.bot_username ? `https://t.me/${s.bot_username}?start=inv_${c.id}_${c.invite}` : null,
+        rules, next, payments: pays,
+        programs: programs.map((p: any) => ({ id: p.id, name: p.name, last_used: p.last_used, count: p.exercises?.length ?? 0 })),
+        notes, prices: s.prices,
+      };
+    }
+
+    case "client_update": {
+      const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note"];
+      const patch: any = {};
+      for (const k of allowed) if (k in (b.fields ?? {})) patch[k] = b.fields[k];
+      if (patch.tariff && patch.tariff !== "online" && !("status" in patch)) {
+        const c = await q(db.from("clients").select("status").eq("id", Number(b.id)).single());
+        if (c.status === "new") patch.status = "active";
+      }
+      if (patch.tariff === "online") {
+        patch.status = "active";
+        await db.from("schedule_rules").delete().eq("client_id", Number(b.id));
+        await pruneFuture(Number(b.id));
+      }
+      await q(db.from("clients").update(patch).eq("id", Number(b.id)));
+      if (patch.status === "archived") {
+        await db.from("schedule_rules").delete().eq("client_id", Number(b.id));
+        await pruneFuture(Number(b.id));
+      }
+      return { ok: true };
+    }
+
+    case "rules_set": {
+      const cid = Number(b.id);
+      const rules = (b.rules ?? []).map((r: any) => ({ client_id: cid, weekday: Number(r.weekday), time: String(r.time) }));
+      await q(db.from("schedule_rules").delete().eq("client_id", cid));
+      if (rules.length) await q(db.from("schedule_rules").insert(rules));
+      await db.from("clients").update({ status: "active" }).eq("id", cid).eq("status", "new");
+      await pruneFuture(cid);
+      await ensureSchedule(cid);
+      return { ok: true };
+    }
+
+    case "away_set": {
+      const cid = Number(b.id);
+      const away = !!b.away;
+      await q(db.from("clients").update({ away, away_note: away ? (b.note ?? null) : null }).eq("id", cid));
+      const parts = await q(db.from("participations").select("id, trainings!inner(day)").eq("client_id", cid)
+        .eq("status", away ? "planned" : "away").gte("trainings.day", today));
+      if (parts.length) await q(db.from("participations").update({ status: away ? "away" : "planned" }).in("id", parts.map((p: any) => p.id)));
+      if (!away) await ensureSchedule(cid);
+      return { ok: true };
+    }
+
+    case "pay": {
+      const c = await q(db.from("clients").select("*").eq("id", Number(b.client_id)).single());
+      const period = c.tariff === "pack" ? `pack:${today}` : String(b.period ?? billingMonth(today));
+      await q(db.from("payments").insert({ client_id: c.id, period, amount: priceOf(c, s.prices) }));
+      if (c.tariff === "pack") await q(db.from("clients").update({ pack_left: c.pack_left + c.pack_size }).eq("id", c.id));
+      return { ok: true };
+    }
+
+    case "unpay": {
+      const p = await q(db.from("payments").select("*, clients(*)").eq("id", Number(b.payment_id)).single());
+      await q(db.from("payments").delete().eq("id", p.id));
+      if (p.period.startsWith("pack:")) await db.from("clients").update({ pack_left: Math.max(0, p.clients.pack_left - p.clients.pack_size) }).eq("id", p.client_id);
+      return { ok: true };
+    }
+
+    case "payments": {
+      const period = String(b.period ?? billingMonth(today));
+      const clients = await q(db.from("clients").select("*").eq("status", "active").order("name"));
+      const pays = await q(db.from("payments").select("*").eq("period", period));
+      const packPays = await q(db.from("payments").select("*").like("period", `pack:${period}%`));
+      const paid: any[] = [], unpaid: any[] = [];
+      for (const c of clients) {
+        const price = priceOf(c, s.prices);
+        const base = { id: c.id, name: c.name, tariff_text: tariffText(c), price, away: c.away };
+        if (c.tariff === "pack") {
+          const pp = packPays.find((p: any) => p.client_id === c.id);
+          if (pp) paid.push({ ...base, payment_id: pp.id, date: pp.paid_at, amount: pp.amount });
+          else if (c.pack_left <= 1) unpaid.push({ ...base, due: c.pack_left === 1 ? "последняя тренировка пакета" : "пакет закончился" });
+          continue;
+        }
+        const pp = pays.find((p: any) => p.client_id === c.id);
+        if (pp) paid.push({ ...base, payment_id: pp.id, date: pp.paid_at, amount: pp.amount });
+        else if (!c.away) unpaid.push({ ...base, due: c.tariff === "online" ? "онлайн" : "месяц" });
+      }
+      const received = paid.reduce((a, p) => a + p.amount, 0);
+      const owed = unpaid.reduce((a, p) => a + p.price, 0);
+      return { period, period_name: monthName(period), paid, unpaid, received, owed, expected: received + owed };
+    }
+
+    case "notes_add": {
+      const text = String(b.text ?? "").trim();
+      if (text) await q(db.from("notes").insert({ client_id: Number(b.client_id), text }));
+      return { ok: true };
+    }
+    case "notes_delete":
+      await q(db.from("notes").delete().eq("id", Number(b.id)));
+      return { ok: true };
+
+    case "program_add": {
+      const name = String(b.name ?? "").trim() || "Новая программа";
+      const p = await q(db.from("programs").insert({ client_id: Number(b.client_id), name, position: Date.now() % 1e9 }).select("id").single());
+      return { id: p.id };
+    }
+    case "program_rename":
+      await q(db.from("programs").update({ name: String(b.name) }).eq("id", Number(b.id)));
+      return { ok: true };
+    case "program_delete":
+      await q(db.from("programs").delete().eq("id", Number(b.id)));
+      return { ok: true };
+    case "program_copy": {
+      const src = await loadProgram(Number(b.id));
+      const p = await q(db.from("programs").insert({ client_id: Number(b.client_id ?? src.client_id), name: src.name + " (копия)", position: Date.now() % 1e9 }).select("id").single());
+      await saveProgram(p.id, src.exercises);
+      return { id: p.id };
+    }
+    case "program_get":
+      return await loadProgram(Number(b.id));
+    case "program_save":
+      await saveProgram(Number(b.id), b.exercises ?? []);
+      return { ok: true };
+
+    case "workout": {
+      // People of one training (or a single client) with their programs.
+      let people: any[] = [];
+      let training: any = null;
+      if (b.training_id) {
+        training = await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, client_id, clients(id, name))").eq("id", Number(b.training_id)).single());
+        people = (training.participations ?? []).filter((p: any) => (p.status === "planned" || p.status === "done") && p.attendance !== "no")
+          .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients.name }));
+      } else if (b.client_id) {
+        const c = await q(db.from("clients").select("id, name").eq("id", Number(b.client_id)).single());
+        people = [{ pid: null, client_id: c.id, name: c.name }];
+      }
+      for (const p of people) {
+        p.programs = await q(db.from("programs").select("id, name, last_used").eq("client_id", p.client_id).order("position"));
+      }
+      return { training: training ? { id: training.id, day: training.day, time: training.time } : null, people };
+    }
+
+    case "workout_finish": {
+      for (const e of b.entries ?? []) {
+        const prog = await loadProgram(Number(e.program_id));
+        const rows: any[] = [];
+        for (const ex of prog.exercises) ex.sets.forEach((st: any, i: number) => {
+          if (st.weight || st.reps) rows.push({ client_id: prog.client_id, day: today, exercise_name: ex.name, set_no: i + 1, weight: st.weight, reps: st.reps, feel: st.feel });
+        });
+        if (rows.length) await db.from("set_log").insert(rows);
+        await db.from("programs").update({ last_used: today }).eq("id", prog.id);
+      }
+      return { ok: true };
+    }
+
+    case "broadcast": {
+      const text = String(b.text ?? "").trim();
+      if (!text) fail(400, "Напишите сообщение");
+      let cq = db.from("clients").select("*").eq("status", "active").not("tg_id", "is", null);
+      if (!b.all) cq = cq.in("id", (b.client_ids ?? []).map(Number));
+      const list = await q(cq);
+      for (const c of list) await sendToClient(c, `Сообщение от тренера:\n\n${text}`, "message");
+      return { sent: list.length };
+    }
+
+    case "settings_save": {
+      const patch: any = {};
+      if (b.prices) patch.prices = b.prices;
+      if (b.work_hours) patch.work_hours = b.work_hours;
+      if (b.group_max) patch.group_max = Number(b.group_max);
+      await q(db.from("settings").update(patch).eq("id", 1));
+      return { ok: true };
+    }
+
+    case "tariff_stats": {
+      const clients = await q(db.from("clients").select("*").eq("status", "active"));
+      const count = (f: (c: any) => boolean) => clients.filter(f).length;
+      return {
+        prices: s.prices,
+        counts: { "2x": count((c) => c.tariff === "2x"), "3x": count((c) => c.tariff === "3x"), online: count((c) => c.tariff === "online"), pack: count((c) => c.tariff === "pack"), nutrition: count((c) => c.nutrition) },
+        total: clients.reduce((a: number, c: any) => a + priceOf(c, s.prices), 0),
+      };
+    }
+  }
+  fail(400, "Неизвестное действие");
+}
+
+async function loadProgram(id: number) {
+  const p = await q(db.from("programs").select("id, client_id, name, exercises(id, name, position, exercise_sets(id, position, weight, reps, feel))").eq("id", id).single());
+  const exercises = (p.exercises ?? []).sort((a: any, z: any) => a.position - z.position).map((e: any) => ({
+    name: e.name,
+    sets: (e.exercise_sets ?? []).sort((a: any, z: any) => a.position - z.position).map((st: any) => ({ weight: st.weight, reps: st.reps, feel: st.feel })),
+  }));
+  return { id: p.id, client_id: p.client_id, name: p.name, exercises };
+}
+async function saveProgram(id: number, exercises: any[]) {
+  await q(db.from("exercises").delete().eq("program_id", id));
+  for (let i = 0; i < exercises.length; i++) {
+    const e = exercises[i];
+    const ex = await q(db.from("exercises").insert({ program_id: id, name: String(e.name || "Упражнение"), position: i }).select("id").single());
+    const sets = (e.sets ?? []).map((st: any, j: number) => ({
+      exercise_id: ex.id, position: j, weight: String(st.weight ?? ""), reps: String(st.reps ?? ""),
+      feel: ["easy", "mid", "hard"].includes(st.feel) ? st.feel : null,
+    }));
+    if (sets.length) await q(db.from("exercise_sets").insert(sets));
+  }
+}
+
+// ---------- entry ----------
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const url = new URL(req.url);
+  const r = url.searchParams.get("r");
+  try {
+    if (r === "bot") {
+      const s = await getSettings();
+      if (req.headers.get("x-telegram-bot-api-secret-token") !== s.webhook_secret) return new Response("forbidden", { status: 403 });
+      const update = await req.json();
+      await handleBot(update).catch((e) => console.log("bot error", e?.message ?? e));
+      return new Response("ok");
+    }
+    if (r === "cron" || r === "setup") {
+      const s = await getSettings();
+      if (req.headers.get("x-cron-secret") !== s.cron_secret) return new Response("forbidden", { status: 403 });
+      if (r === "cron") return json(await runCron());
+      if (!BOT_TOKEN) return json({ ok: false, error: "TELEGRAM_BOT_TOKEN is not set" }, 400);
+      const meInfo = await tg("getMe", {});
+      if (!meInfo?.ok) return json({ ok: false, error: "bad token" }, 400);
+      await q(db.from("settings").update({ bot_username: meInfo.result.username }).eq("id", 1));
+      const hook = await tg("setWebhook", { url: `${FN_URL}?r=bot`, secret_token: s.webhook_secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+      await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Приложение", web_app: { url: s.app_url } } });
+      await tg("setMyDescription", { description: "Iron Code Fitness — расписание тренировок, напоминания и оплата. Нажмите «Старт»." });
+      return json({ ok: true, bot: meInfo.result.username, webhook: hook?.ok ?? false });
+    }
+    if (req.method !== "POST") return json({ ok: true, app: "ironcode" });
+    return json(await handleApi(req));
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    console.log("error", e instanceof Error ? e.stack : e);
+    return json({ error: "Ошибка сервера. Попробуйте ещё раз." }, 500);
+  }
+});
