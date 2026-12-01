@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "26";
+const VERSION = "27";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -141,8 +141,14 @@ async function copyText(text, msg) {
 window.moreSheet = function () {
   const sh = openSheet(`${sheetHead("Ещё")}<div class="grid2">
     <a class="tile" href="#/payments">${I.card}Абонементы</a><a class="tile" href="#/notes">${I.note}Заметки</a>
-    <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a></div><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div>`);
+    <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a>
+    <button class="tile" id="share" style="grid-column:1/-1">${svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>')}Поделиться ссылкой для клиентов</button></div><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div>`);
   sh.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeSheet));
+  sh.querySelector("#share").onclick = async () => {
+    const url = `https://t.me/${state.me.bot_username || "ironcodefitness_bot"}`;
+    if (navigator.share) { try { await navigator.share({ url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    copyText(url, "Ссылка скопирована — вставьте её в любой чат");
+  };
 };
 
 // ---------- login ----------
