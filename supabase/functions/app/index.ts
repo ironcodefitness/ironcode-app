@@ -83,13 +83,21 @@ function priceOf(c: any, prices: any) {
 }
 const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок" };
 const isMonthly = (c: any) => c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online";
-// Latest month paid ("YYYY-MM") per client.
+// Month ("YYYY-MM") up to which a client has paid without gaps, counting from the current month.
+// If the current month is not paid, the latest paid month before it (so the client shows as unpaid).
 async function paidUntilMap(clientIds?: number[]) {
   let pq = db.from("payments").select("client_id, period").not("period", "like", "pack:%");
   if (clientIds) pq = pq.in("client_id", clientIds);
   const rows = await q(pq);
+  const cur = monthOf(madridNow().date);
+  const sets = new Map<number, Set<string>>();
+  for (const r of rows as any[]) { const st = sets.get(r.client_id) ?? new Set<string>(); st.add(r.period); sets.set(r.client_id, st); }
   const m = new Map<number, string>();
-  for (const r of rows as any[]) if (!m.has(r.client_id) || m.get(r.client_id)! < r.period) m.set(r.client_id, r.period);
+  for (const [cid, st] of sets) {
+    if (st.has(cur)) { let x = cur; while (st.has(nextMonth(x))) x = nextMonth(x); m.set(cid, x); continue; }
+    const before = [...st].filter((p) => p < cur).sort().pop();
+    if (before) m.set(cid, before);
+  }
   return m;
 }
 function payState(c: any, paidUntil: string | undefined, today: string) {
@@ -183,14 +191,14 @@ async function getOrCreateTraining(day: string, time: string) {
 // so a cancelled or moved training stays cancelled/moved.
 async function ensureSchedule(onlyClientId?: number) {
   const today = madridNow().date;
-  let rq = db.from("schedule_rules").select("client_id, weekday, time, clients!inner(status, away, tariff)")
+  let rq = db.from("schedule_rules").select("client_id, weekday, time, valid_from, clients!inner(status, away, tariff)")
     .eq("clients.status", "active").eq("clients.away", false).neq("clients.tariff", "online");
   if (onlyClientId) rq = rq.eq("client_id", onlyClientId);
   const rules = await q(rq);
   for (let i = 0; i < 28; i++) {
     const day = addDays(today, i);
     const wd = weekdayOf(day);
-    for (const r of rules.filter((r: any) => r.weekday === wd)) {
+    for (const r of rules.filter((r: any) => r.weekday === wd && (!r.valid_from || r.valid_from <= day))) {
       const tid = await getOrCreateTraining(day, r.time);
       await db.from("participations").upsert(
         { training_id: tid, client_id: r.client_id, status: "planned", source: "rule" },
@@ -201,13 +209,13 @@ async function ensureSchedule(onlyClientId?: number) {
 }
 
 // Remove future rule-made trainings that no longer match the client's rules.
-async function pruneFuture(clientId: number) {
-  const today = madridNow().date;
-  const rules = await q(db.from("schedule_rules").select("weekday, time").eq("client_id", clientId));
+async function pruneFuture(clientId: number, fromDay?: string) {
+  const today = fromDay && fromDay > madridNow().date ? fromDay : madridNow().date;
+  const rules = await q(db.from("schedule_rules").select("weekday, time, valid_from").eq("client_id", clientId));
   const parts = await q(db.from("participations").select("id, source, status, trainings!inner(day, time)")
     .eq("client_id", clientId).eq("source", "rule").eq("status", "planned").gte("trainings.day", today));
   const drop = parts.filter((p: any) =>
-    !rules.some((r: any) => r.weekday === weekdayOf(p.trainings.day) && r.time === p.trainings.time)
+    !rules.some((r: any) => r.weekday === weekdayOf(p.trainings.day) && r.time === p.trainings.time && (!r.valid_from || r.valid_from <= p.trainings.day))
   ).map((p: any) => p.id);
   if (drop.length) await q(db.from("participations").delete().in("id", drop));
 }
@@ -645,9 +653,11 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       if (b.all) {
         const oldWd = weekdayOf(p.trainings.day);
         await db.from("schedule_rules").delete().eq("client_id", p.client_id).eq("weekday", oldWd).eq("time", p.trainings.time);
-        await db.from("schedule_rules").upsert({ client_id: p.client_id, weekday: weekdayOf(day), time }, { onConflict: "client_id,weekday,time", ignoreDuplicates: true });
+        // The new time applies from the moved training onwards; earlier weeks stay as they were.
+        const startFrom = day < p.trainings.day ? day : p.trainings.day;
+        await db.from("schedule_rules").upsert({ client_id: p.client_id, weekday: weekdayOf(day), time, valid_from: day }, { onConflict: "client_id,weekday,time", ignoreDuplicates: true });
         await db.from("participations").update({ status: "moved" }).eq("id", p.id);
-        await pruneFuture(p.client_id);
+        await pruneFuture(p.client_id, startFrom);
         const tid = await getOrCreateTraining(day, time);
         await q(db.from("participations").upsert({ training_id: tid, client_id: p.client_id, status: "planned", attendance: null, source: "rule" }, { onConflict: "training_id,client_id" }));
         await ensureSchedule(p.client_id);
@@ -753,7 +763,9 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "rules_set": {
       const cid = Number(b.id);
-      const rules = (b.rules ?? []).map((r: any) => ({ client_id: cid, weekday: Number(r.weekday), time: String(r.time) }));
+      const old = await q(db.from("schedule_rules").select("weekday, time, valid_from").eq("client_id", cid));
+      const rules = (b.rules ?? []).map((r: any) => ({ client_id: cid, weekday: Number(r.weekday), time: String(r.time),
+        valid_from: (old.find((o: any) => o.weekday === Number(r.weekday) && o.time === String(r.time)) ?? {}).valid_from ?? null }));
       await q(db.from("schedule_rules").delete().eq("client_id", cid));
       if (rules.length) await q(db.from("schedule_rules").insert(rules));
       await db.from("clients").update({ status: "active" }).eq("id", cid).eq("status", "new");
@@ -884,7 +896,8 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       for (const e of b.entries ?? []) {
         const prog = await loadProgram(Number(e.program_id));
         const rows: any[] = [];
-        for (const ex of prog.exercises) ex.sets.forEach((st: any, i: number) => {
+        const wd = Number(e.day) || 0;
+        for (const ex of prog.exercises.filter((x: any) => !wd || !x.day || x.day === wd)) ex.sets.forEach((st: any, i: number) => {
           if (st.weight || st.reps) rows.push({ client_id: prog.client_id, day: today, exercise_name: ex.name, set_no: i + 1, weight: st.weight, reps: st.reps, feel: st.feel });
         });
         if (rows.length) await db.from("set_log").insert(rows);

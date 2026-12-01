@@ -853,7 +853,7 @@ async function workoutScreen(tid) {
     if (fin) fin.onclick = async () => {
       fin.disabled = true;
       for (const p of people) if (p.editor) await p.editor.flush();
-      const entries = people.filter((p) => p.editor && p.editor.program).map((p) => ({ client_id: p.client_id, program_id: p.editor.program.id }));
+      const entries = people.filter((p) => p.editor && p.editor.program).map((p) => ({ client_id: p.client_id, program_id: p.editor.program.id, day: p.editor.day }));
       if (await run(() => api("workout_finish", { entries }), "Тренировка сохранена")) location.hash = "#/schedule"; else fin.disabled = false;
     };
   };
@@ -876,7 +876,7 @@ async function trainerScreen(tab) {
     if (!w) return;
     w.people[0].days = [1, 2, 3, 4, 5, 6, 7];
     const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
-    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
+    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
   } else {
     const pg = await run(() => api("progress", { client_id: me.id }));
     if (!pg) return;
