@@ -4,7 +4,8 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "13";
+const VERSION = "14";
+const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DOW_LONG = ["", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
@@ -1048,7 +1049,7 @@ function clientHomeHtml(d, preview) {
     ${title("Привет, " + d.client.name.split(" ")[0])}
     <div class="stack">${hero}${pay}</div>
     ${P.tariff !== "online" && d.client.status !== "new" ? `<div class="sec"><h2>Ближайшие 7 дней</h2></div><div class="days">${week.join("")}</div>` : ""}
-    ${preview ? "" : `<div class="stack" style="margin-top:24px"><a class="btn soft block" href="#/reminders">${I.bell} Напоминания</a><a class="btn soft block" href="#/rules">Правила тренировок</a></div>`}`;
+    ${preview ? "" : `<div class="stack" style="margin-top:24px"><a class="btn soft block" href="#/reminders">${I.bell} Напоминания</a><a class="btn soft block" href="#/rules">Правила тренировок</a><a class="btn line block" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a></div>`}`;
 }
 async function clientHome() {
   loading();
@@ -1056,6 +1057,8 @@ async function clientHome() {
   if (!d) return;
   state.today = d.today;
   $app.innerHTML = `<div class="screen no-nav">${clientHomeHtml(d, false)}</div>`;
+  const chat = $app.querySelector("[data-chat]");
+  if (chat) chat.onclick = (e) => { e.preventDefault(); try { if (TG && TG.openTelegramLink) return TG.openTelegramLink(TRAINER_CHAT); } catch {} window.location.href = TRAINER_CHAT; };
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     const r = await run(() => api("attend", { pid: Number(b.dataset.pid), value: b.dataset.att }));
