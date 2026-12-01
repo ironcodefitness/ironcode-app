@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "17";
+const VERSION = "18";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -95,7 +95,7 @@ const I = {
 
 function loading() { $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
 function nav(active) {
-  const items = [["today", "Сегодня", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
+  const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
   const moreOn = ["payments", "notes", "broadcast", "settings"].includes(active);
   return `<nav class="nav" aria-label="Разделы"><div class="in">${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}">${ic}<span>${t}</span></a>`).join("")}
     <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()">${I.more}<span>Ещё</span></button></div></nav>`;
@@ -137,7 +137,7 @@ async function copyText(text, msg) {
 window.moreSheet = function () {
   const sh = openSheet(`${sheetHead("Ещё")}<div class="grid2">
     <a class="tile" href="#/payments">${I.card}Абонементы</a><a class="tile" href="#/notes">${I.note}Заметки</a>
-    <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a></div>`);
+    <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a></div><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div>`);
   sh.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeSheet));
 };
 
@@ -257,7 +257,7 @@ async function todayScreen() {
     <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span></div>`).join("");
   $app.innerHTML = `<div class="screen">
     <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
-    ${title("Сегодня", humanDay(d.today).toLowerCase())}
+    ${title("Главная", humanDay(d.today).toLowerCase())}
     <div class="stats"><div class="stat"><b>${people.length}</b><span>Всего тренируются</span></div><div class="stat" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></div><div class="stat"><b>${d.stats.today}</b><span>Тренировок сегодня</span></div></div>
     ${people.length ? `<div class="muted" style="font-size:14px;margin:10px 4px 0">Платят ${payingList.length} из ${people.length}${why ? ` · не платят: ${why}` : ""}</div>` : ""}
     ${d.newbies.length ? `<div class="sec"><h2>Новые клиенты <span class="count">${d.newbies.length}</span></h2></div><div class="list">${d.newbies.map((c) => `<a class="row" href="#/client/${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Заполнил анкету — укажите тариф и расписание</span></span><span class="chev">${I.right}</span></a>`).join("")}</div>` : ""}
