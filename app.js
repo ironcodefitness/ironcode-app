@@ -1059,19 +1059,18 @@ async function rulesScreen() {
 }
 
 // ---------- client onboarding: questionnaire + rules ----------
-const ob = { step: 1, f: { name: "", phone: "", age: "", height_weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null };
+const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null };
 function onboardingScreen() {
-  if (!ob.f.name && state.me.name) ob.f.name = state.me.name;
   if (ob.step === 2) return obRules();
   const f = ob.f;
-  const goals = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"], exps = ["Новичок", "Меньше года", "Больше года"];
+  const goals = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"], exps = ["Новичок", "Продвинутый", "Опытный"];
   const other = f.goal && !goals.slice(0, 4).includes(f.goal);
   $app.innerHTML = `<div class="screen no-nav"><div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
     ${title("Анкета", "Шаг 1 из 2 · ответы увидит только тренер")}
     <div class="card">
-    <label class="field" style="margin-top:0"><span>Имя и фамилия *</span><input class="input" data-k="name" value="${esc(f.name)}" autocomplete="name"></label>
+    <label class="field" style="margin-top:0"><span>Имя и фамилия (по-русски) *</span><input class="input" data-k="name" value="${esc(f.name)}" placeholder="Например: Иван Петров" autocomplete="off"></label>
     <label class="field"><span>Телефон *</span><input class="input" data-k="phone" value="${esc(f.phone)}" inputmode="tel" autocomplete="tel" placeholder="+34 …"></label>
-    <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px"><label class="field"><span>Возраст *</span><input class="input" data-k="age" value="${esc(f.age)}" inputmode="numeric"></label><label class="field"><span>Рост и вес</span><input class="input" data-k="height_weight" value="${esc(f.height_weight)}" placeholder="180 см, 80 кг"></label></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px"><label class="field"><span>Возраст *</span><input class="input" data-k="age" value="${esc(f.age)}" inputmode="numeric" placeholder="лет"></label><label class="field"><span>Рост</span><input class="input" data-k="height" value="${esc(f.height)}" inputmode="numeric" placeholder="см"></label><label class="field"><span>Вес</span><input class="input" data-k="weight" value="${esc(f.weight)}" inputmode="decimal" placeholder="кг"></label></div>
     <div class="field"><span>Цель *</span><div class="chips wrap">${goals.map((g) => `<button class="chip ${(g === "Другое" ? other : f.goal === g) ? "on" : ""}" data-goal="${g}">${g}</button>`).join("")}</div>${other ? `<input class="input" data-k="goal" value="${esc(f.goal === "Другое" ? "" : f.goal)}" placeholder="Напишите свою цель">` : ""}</div>
     <div class="field"><span>Опыт тренировок *</span><div class="chips wrap">${exps.map((e) => `<button class="chip ${f.experience === e ? "on" : ""}" data-exp="${e}">${e}</button>`).join("")}</div></div>
     <label class="field"><span>Травмы, боли, болезни, ограничения</span><textarea class="input" data-k="health" rows="3" placeholder="Если нет — оставьте пустым">${esc(f.health)}</textarea></label>
@@ -1085,7 +1084,10 @@ function onboardingScreen() {
   $app.querySelectorAll("[data-nut]").forEach((b) => b.onclick = () => { f.nutrition = b.dataset.nut === "1"; onboardingScreen(); });
   document.getElementById("next").onclick = () => {
     const m = [];
-    if (!f.name.trim()) m.push("имя"); if (!f.phone.trim()) m.push("телефон"); if (!f.age.trim()) m.push("возраст");
+    const nm = f.name.trim().replace(/\s+/g, " ");
+    if (!nm) m.push("имя и фамилию");
+    else if (!/^[А-Яа-яЁё][А-Яа-яЁё\- ]*$/.test(nm)) return toast("Напишите имя и фамилию русскими буквами");
+    else if (nm.split(" ").length < 2) return toast("Напишите и имя, и фамилию"); if (!f.phone.trim()) m.push("телефон"); if (!f.age.trim()) m.push("возраст");
     if (!f.goal.trim() || f.goal === "Другое") m.push("цель"); if (!f.experience) m.push("опыт"); if (f.meds_yes && !f.meds.trim()) m.push("какие препараты");
     if (m.length) return toast("Заполните: " + m.join(", "));
     ob.step = 2; window.scrollTo(0, 0); obRules();
@@ -1102,7 +1104,7 @@ async function obRules() {
   document.getElementById("acc").onclick = () => { ok = !ok; document.getElementById("accsw").classList.toggle("on", ok); document.getElementById("acc").setAttribute("aria-checked", String(ok)); document.getElementById("done").disabled = !ok; };
   document.getElementById("done").onclick = async () => {
     const btn = document.getElementById("done"); btn.disabled = true;
-    if (await run(() => api("onboard", { form: ob.f, accept: true }), "Готово! Тренер получил анкету")) { state.me.form_done = true; state.me.name = ob.f.name; location.hash = "#/home"; route(); }
+    if (await run(() => api("onboard", { form: { ...ob.f, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") }, accept: true }), "Готово! Тренер получил анкету")) { state.me.form_done = true; state.me.name = ob.f.name.trim(); location.hash = "#/home"; route(); }
     else btn.disabled = false;
   };
 }
