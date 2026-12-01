@@ -316,6 +316,8 @@ body { min-height: 100vh; min-height: -webkit-fill-available; }
 
 /* Home-screen app on iPhone: iOS blurs everything that sits right under the clock.
    A solid strip covers that zone, so content never shows up blurred there; pages start below it. */
-html.standalone body::before { height: calc(env(safe-area-inset-top, 0px) + 40px); }
-html.standalone .screen { padding-top: calc(env(safe-area-inset-top, 0px) + 46px); }
-html.standalone .ptr { top: calc(env(safe-area-inset-top, 0px) - 4px); }
+html.standalone, html.standalone body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html.standalone body::before { height: env(safe-area-inset-top, 0px); }
+html.standalone #app { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; bottom: 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+html.standalone .screen { padding-top: 12px; }
+html.standalone .ptr { top: calc(env(safe-area-inset-top, 0px) - 44px); }

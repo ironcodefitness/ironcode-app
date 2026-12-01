@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "23";
+const VERSION = "24";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -13,7 +13,10 @@ const MONTHS_GEN = ["января", "февраля", "марта", "апрел�
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 
 const state = { me: null, today: null };
-if (!TG && (window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches)) document.documentElement.classList.add("standalone");
+const STANDALONE = !TG && (window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches);
+if (STANDALONE) document.documentElement.classList.add("standalone");
+function pageScrollY() { return STANDALONE ? $app.scrollTop : window.pageYOffset; }
+function scrollToTop() { if (STANDALONE) $app.scrollTop = 0; else window.scrollTo(0, 0); }
 const $app = document.getElementById("app");
 
 // ---------- helpers ----------
@@ -216,12 +219,12 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
   document.body.appendChild(el);
   let y0 = null, dy = 0, busy = false;
   const LIMIT = 80;
-  const canStart = () => window.scrollY <= 0 && !document.querySelector(".overlay") && !document.body.classList.contains("typing");
+  const canStart = () => pageScrollY() <= 0 && !document.querySelector(".overlay") && !document.body.classList.contains("typing");
   document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; dy = 0; } else y0 = null; }, { passive: true });
   document.addEventListener("touchmove", (e) => {
     if (y0 === null) return;
     dy = e.touches[0].clientY - y0;
-    if (dy <= 0 || window.scrollY > 0) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
+    if (dy <= 0 || pageScrollY() > 0) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
     const d = Math.min(dy * 0.5, LIMIT);
     el.classList.add("on");
     el.classList.toggle("ready", d >= LIMIT * 0.8);
@@ -257,7 +260,7 @@ function route() {
   const [path, query] = location.hash.replace(/^#\//, "").split("?");
   const [page, a] = path.split("/");
   const qs = new URLSearchParams(query || "");
-  window.scrollTo(0, 0);
+  scrollToTop();
   if (state.me.role === "guest") return renderGuest();
   if (state.me.role === "client") {
     if (!state.me.form_done) return onboardingScreen();
@@ -1159,7 +1162,7 @@ function onboardingScreen() {
     else if (nm.split(" ").length < 2) return toast("Напишите и имя, и фамилию"); if (!f.phone.trim()) m.push("телефон"); if (!f.age.trim()) m.push("возраст");
     if (!f.goal.trim() || f.goal === "Другое") m.push("цель"); if (!f.experience) m.push("опыт"); if (f.meds_yes && !f.meds.trim()) m.push("какие препараты");
     if (m.length) return toast("Заполните: " + m.join(", "));
-    ob.step = 2; window.scrollTo(0, 0); obRules();
+    ob.step = 2; scrollToTop(); obRules();
   };
 }
 async function obRules() {
