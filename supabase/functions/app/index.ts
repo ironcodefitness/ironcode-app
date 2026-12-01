@@ -75,12 +75,38 @@ async function getSettings() {
   return await q(db.from("settings").select("*").eq("id", 1).single());
 }
 function priceOf(c: any, prices: any) {
+  if (c.tariff === "free" || c.tariff === "trial") return 0;
   let base = 0;
   if (c.tariff === "pack") base = c.pack_size === 8 ? prices.pack8 : prices.pack12;
   else base = prices[c.tariff] ?? 0;
   return base + (c.nutrition ? prices.nutrition : 0);
 }
-const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет" };
+const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок" };
+const isMonthly = (c: any) => c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online";
+// Latest month paid ("YYYY-MM") per client.
+async function paidUntilMap(clientIds?: number[]) {
+  let pq = db.from("payments").select("client_id, period").not("period", "like", "pack:%");
+  if (clientIds) pq = pq.in("client_id", clientIds);
+  const rows = await q(pq);
+  const m = new Map<number, string>();
+  for (const r of rows as any[]) if (!m.has(r.client_id) || m.get(r.client_id)! < r.period) m.set(r.client_id, r.period);
+  return m;
+}
+function payState(c: any, paidUntil: string | undefined, today: string) {
+  // ok | soon | expired | none(free)
+  const cur = monthOf(today);
+  if (c.tariff === "free" || c.tariff === "trial") return { state: "none", label: c.tariff === "free" ? "Бесплатно" : "Новичок" };
+  if (c.tariff === "pack") {
+    if (c.pack_left <= 0) return { state: "expired", label: "пакет закончился" };
+    if (c.pack_left <= 1) return { state: "soon", label: `${c.pack_left} трен.` };
+    return { state: "ok", label: `осталось ${c.pack_left}` };
+  }
+  if (!paidUntil || paidUntil < cur) return { state: "expired", label: "не оплачено", until: paidUntil ?? null };
+  const lastDay = new Date(Date.UTC(Number(cur.slice(0, 4)), Number(cur.slice(5, 7)), 0)).getUTCDate();
+  const left = lastDay - Number(today.slice(8, 10));
+  if (paidUntil === cur && left <= 7) return { state: "soon", label: left === 0 ? "сегодня" : `${left} дн`, until: paidUntil };
+  return { state: "ok", label: monthName(paidUntil), until: paidUntil };
+}
 function tariffText(c: any) {
   const t = c.tariff === "pack" ? `Пакет ${c.pack_size} трен.` : TARIFF_LABEL[c.tariff];
   return t + (c.nutrition ? " + питание" : "");
@@ -186,10 +212,10 @@ async function pruneFuture(clientId: number) {
   if (drop.length) await q(db.from("participations").delete().in("id", drop));
 }
 
-async function clientTrainings(clientId: number, from: string, to: string) {
+async function clientTrainings(clientId: number, from: string, to: string, statuses: string[] = ["planned", "done"]) {
   const rows = await q(db.from("participations")
     .select("id, status, attendance, training_id, trainings!inner(day, time)")
-    .eq("client_id", clientId).in("status", ["planned", "done"])
+    .eq("client_id", clientId).in("status", statuses)
     .gte("trainings.day", from).lte("trainings.day", to));
   return rows.map((r: any) => ({ id: r.id, status: r.status, attendance: r.attendance, training_id: r.training_id, day: r.trainings.day, time: r.trainings.time }))
     .sort((a: any, b: any) => (a.day + a.time).localeCompare(b.day + b.time));
@@ -255,7 +281,7 @@ async function runCron() {
   const listFor = async (day: string) =>
     (await q(db.from("participations")
       .select("id, attendance, client_id, trainings!inner(day, time), clients!inner(*)")
-      .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.away", false)))
+      .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.away", false).eq("clients.is_self", false)))
       .sort((a: any, b: any) => a.trainings.time.localeCompare(b.trainings.time));
 
   // Morning: "today" reminders with the payment note.
@@ -433,6 +459,7 @@ async function handleApi(req: Request) {
   if (!tgId) fail(401, "Нужно войти");
   const isTrainer = s.trainer_tg_id === tgId;
   const me = isTrainer ? null : await q(db.from("clients").select("*").eq("tg_id", tgId).maybeSingle());
+  if (me) await db.from("clients").update({ last_seen_at: new Date().toISOString() }).eq("id", me.id);
 
   const result = isTrainer ? await trainerAction(action, body, s) : await clientAction(action, body, s, me, tgId!);
   return { ...(result ?? {}), ...(issued ? { session: issued } : {}) };
@@ -467,27 +494,30 @@ async function clientAction(action: string, b: any, s: any, me: any, tgId: numbe
     return { ok: true };
   }
   if (!me.form_done) fail(403, "Сначала заполните анкету");
-  if (action === "home") {
-    const today = madridNow().date;
-    const trainings = await clientTrainings(me.id, today, addDays(today, 13));
-    const upcoming = trainings.filter((t: any) => t.status === "planned");
-    const next = upcoming.find((t: any) => t.attendance !== "no") ?? upcoming[0] ?? null;
-    let pay: any = { tariff: me.tariff, text: tariffText(me), price: priceOf(me, s.prices) };
-    if (me.tariff === "pack") pay = { ...pay, pack_size: me.pack_size, pack_left: me.pack_left, due: me.pack_left <= 1 };
-    else {
-      const period = billingMonth(today);
-      pay = { ...pay, period, period_name: monthName(period), paid: await isPaid(me.id, period), current_paid: await isPaid(me.id, monthOf(today)) };
-      if (next && me.tariff !== "online") pay.due_today = next.day === today && !!(await paymentNote(me, next.day, next.time, s.prices));
-    }
-    const notes = await q(db.from("notifications").select("kind, text, created_at").eq("client_id", me.id).order("created_at", { ascending: false }).limit(30));
-    return { client: { name: me.name, status: me.status, away: me.away }, today, next, trainings: upcoming, pay, notifications: notes };
-  }
+  if (action === "home") return await buildHome(me, s);
   if (action === "attend") {
     const r = await setAttendance(tgId, Number(b.pid), b.value === "no" ? "no" : "yes");
     if (!r.ok) fail(400, r.message);
     return { ok: true, message: r.message };
   }
   fail(400, "Неизвестное действие");
+}
+
+async function buildHome(me: any, s: any) {
+  const today = madridNow().date;
+  const trainings = await clientTrainings(me.id, today, addDays(today, 13));
+  const upcoming = trainings.filter((t: any) => t.status === "planned");
+  const next = upcoming.find((t: any) => t.attendance !== "no") ?? upcoming[0] ?? null;
+  let pay: any = { tariff: me.tariff, text: tariffText(me), price: priceOf(me, s.prices) };
+  if (me.tariff === "pack") pay = { ...pay, pack_size: me.pack_size, pack_left: me.pack_left, due: me.pack_left <= 1 };
+  else if (isMonthly(me)) {
+    const pu = (await paidUntilMap([me.id])).get(me.id);
+    const period = billingMonth(today);
+    pay = { ...pay, period, period_name: monthName(period), paid: !!pu && pu >= period, paid_until: pu ?? null, paid_until_name: pu ? monthName(pu) : null };
+    if (next && me.tariff !== "online") pay.due_today = next.day === today && !!(await paymentNote(me, next.day, next.time, s.prices));
+  }
+  const notes = await q(db.from("notifications").select("kind, text, created_at").eq("client_id", me.id).order("created_at", { ascending: false }).limit(30));
+  return { client: { name: me.name, status: me.status, away: me.away }, today, next, trainings: upcoming, pay, notifications: notes };
 }
 
 async function clientSummary(c: any, s: any, period: string, paidSet: Set<string>) {
@@ -507,17 +537,90 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "schedule": {
       const from = String(b.from ?? today), to = String(b.to ?? addDays(today, 6));
-      const rows = await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, source, client_id, clients(name, tariff, away))")
+      const rows = await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, source, client_id, clients(name, tariff, away, pack_left, is_self, tg_username))")
         .gte("day", from).lte("day", to).order("day").order("time"));
-      const trainings = rows.map((t: any) => ({
-        id: t.id, day: t.day, time: t.time,
-        people: (t.participations ?? []).filter((p: any) => p.status === "planned" || p.status === "done")
-          .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients?.name, status: p.status, attendance: p.attendance })),
-        cancelled: (t.participations ?? []).filter((p: any) => p.status === "cancelled" || (p.attendance === "no"))
-          .map((p: any) => ({ name: p.clients?.name })),
-      }));
-      const away = await q(db.from("clients").select("id, name, away_note").eq("away", true).eq("status", "active"));
+      const ids = [...new Set(rows.flatMap((t: any) => (t.participations ?? []).map((p: any) => p.client_id)))] as number[];
+      const pu = ids.length ? await paidUntilMap(ids) : new Map();
+      const unpaidFor = (p: any, day: string) => {
+        const c = p.clients ?? {};
+        if (c.tariff === "pack") return c.pack_left <= 0;
+        if (c.tariff === "2x" || c.tariff === "3x") { const u = pu.get(p.client_id); return !u || u < monthOf(day); }
+        return false;
+      };
+      const trainings = rows.map((t: any) => {
+        const ps = (t.participations ?? []).filter((p: any) => !p.clients?.is_self);
+        return {
+          id: t.id, day: t.day, time: t.time,
+          people: ps.filter((p: any) => ["planned", "done", "missed"].includes(p.status) && p.attendance !== "no")
+            .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients?.name, status: p.status, attendance: p.attendance, unpaid: unpaidFor(p, t.day), trial: p.clients?.tariff === "trial" })),
+          cancelled: ps.filter((p: any) => p.status === "cancelled" || (p.status === "planned" && p.attendance === "no"))
+            .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients?.name, by_client: p.attendance === "no" })),
+        };
+      });
+      const away = await q(db.from("clients").select("id, name, away_note, away_reason").eq("away", true).eq("status", "active").eq("is_self", false));
       return { today, from, to, trainings, work_hours: s.work_hours, group_max: s.group_max, away };
+    }
+
+    case "today": {
+      const clients = await q(db.from("clients").select("*").neq("status", "archived").eq("is_self", false));
+      const pu = await paidUntilMap();
+      const renew: any[] = [];
+      let active = 0;
+      for (const c of clients as any[]) {
+        if (c.status !== "active") continue;
+        const st = payState(c, pu.get(c.id), today);
+        if (st.state === "ok" || st.state === "soon" || st.state === "none") active++;
+        if ((st.state === "soon" || st.state === "expired") && !c.away) renew.push({ id: c.id, name: c.name, tariff_text: tariffText(c), state: st.state, label: st.label });
+      }
+      renew.sort((a, z) => (a.state === z.state ? 0 : a.state === "expired" ? -1 : 1));
+      const tq = async (day: string) => (await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, client_id, clients(name, is_self))").eq("day", day).order("time")))
+        .map((t: any) => ({ id: t.id, day: t.day, time: t.time, people: (t.participations ?? []).filter((p: any) => !p.clients?.is_self && ["planned", "done"].includes(p.status) && p.attendance !== "no").map((p: any) => ({ name: p.clients?.name, attendance: p.attendance, status: p.status })) }))
+        .filter((t: any) => t.people.length);
+      const todayList = await tq(today);
+      let next = todayList, nextDay = today;
+      if (!todayList.some((t: any) => t.people.some((p: any) => p.status === "planned"))) { nextDay = addDays(today, 1); next = await tq(nextDay); }
+      const newbies = clients.filter((c: any) => c.status === "new" && c.form_done).map((c: any) => ({ id: c.id, name: c.name }));
+      return { today, stats: { clients: clients.filter((c: any) => c.status !== "archived").length, active, today: todayList.length }, renew, trainings: next, trainings_day: nextDay, newbies };
+    }
+
+    case "restore": {
+      await q(db.from("participations").update({ status: "planned", attendance: null }).eq("id", Number(b.pid)));
+      return { ok: true };
+    }
+    case "mark_missed": {
+      await q(db.from("participations").update({ status: b.undo ? "planned" : "missed" }).eq("id", Number(b.pid)));
+      return { ok: true };
+    }
+    case "newbie": {
+      const name = String(b.name ?? "").trim();
+      if (!name) fail(400, "Введите имя");
+      const c = await q(db.from("clients").insert({ name, status: "active", tariff: "trial" }).select("*").single());
+      const tid = await getOrCreateTraining(String(b.day), String(b.time));
+      await q(db.from("participations").insert({ training_id: tid, client_id: c.id, status: "planned", source: "manual" }));
+      return { id: c.id, invite_link: s.bot_username ? `https://t.me/${s.bot_username}?start=inv_${c.id}_${c.invite}` : null };
+    }
+    case "self": {
+      let me = await q(db.from("clients").select("id").eq("is_self", true).maybeSingle());
+      if (!me) me = await q(db.from("clients").insert({ name: s.trainer_name || "Тренер", status: "active", tariff: "free", is_self: true, form_done: true }).select("id").single());
+      return { id: me.id };
+    }
+    case "progress": {
+      const rows = await q(db.from("set_log").select("day, exercise_name, weight, reps").eq("client_id", Number(b.client_id)).order("day"));
+      const by = new Map<string, Map<string, number>>();
+      for (const r of rows as any[]) {
+        const w = parseFloat(String(r.weight).replace(",", "."));
+        if (isNaN(w)) continue;
+        const m = by.get(r.exercise_name) ?? new Map();
+        m.set(r.day, Math.max(m.get(r.day) ?? 0, w));
+        by.set(r.exercise_name, m);
+      }
+      return { exercises: [...by.entries()].map(([name, m]) => ({ name, points: [...m.entries()].map(([day, w]) => ({ day, w })) })) };
+    }
+    case "notes_all":
+      return { notes: await q(db.from("notes").select("*").is("client_id", null).order("created_at", { ascending: false })) };
+    case "preview": {
+      const c = await q(db.from("clients").select("*").eq("id", Number(b.id)).single());
+      return await buildHome(c, s);
     }
 
     case "add_to_slot": {
@@ -571,19 +674,22 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "clients": {
-      const period = billingMonth(today);
-      const clients = await q(db.from("clients").select("*").neq("status", "archived").order("name"));
-      const pays = await q(db.from("payments").select("client_id, period").eq("period", period));
-      const paidSet = new Set(pays.map((p: any) => `${p.client_id}:${p.period}`));
+      const clients = await q(db.from("clients").select("*").neq("status", "archived").eq("is_self", false).order("name"));
+      const pu = await paidUntilMap();
       const rules = await q(db.from("schedule_rules").select("client_id, weekday, time"));
       const out = [];
       for (const c of clients) {
-        const sum = await clientSummary(c, s, period, paidSet);
+        const sum: any = await clientSummary(c, s, monthOf(today), new Set());
         const r = rules.filter((x: any) => x.client_id === c.id).sort((a: any, z: any) => a.weekday - z.weekday);
-        (sum as any).schedule_text = r.length ? r.map((x: any) => DOW_SHORT[x.weekday]).join(", ") + " · " + [...new Set(r.map((x: any) => x.time))].join(", ") : "";
+        const byTime = new Map<string, number[]>();
+        for (const x of r) byTime.set(x.time, [...(byTime.get(x.time) ?? []), x.weekday]);
+        sum.schedule_text = [...byTime.entries()].map(([t, wds]) => wds.map((w) => DOW_SHORT[w]).join("·") + " " + t).join(" · ");
+        sum.pay = payState(c, pu.get(c.id), today);
+        sum.last_seen_at = c.last_seen_at;
+        sum.away_reason = c.away_reason;
         out.push(sum);
       }
-      return { period, period_name: monthName(period), clients: out };
+      return { period: monthOf(today), period_name: monthName(monthOf(today)), clients: out };
     }
 
     case "client_add": {
@@ -608,18 +714,30 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         rules, next, payments: pays,
         programs: programs.map((p: any) => ({ id: p.id, name: p.name, last_used: p.last_used, count: p.exercises?.length ?? 0 })),
         notes, prices: s.prices,
+        stats: await (async () => {
+          const all = await q(db.from("participations").select("status, attendance, trainings!inner(day)").eq("client_id", c.id));
+          const done = all.filter((p: any) => p.status === "done").length;
+          const missed = all.filter((p: any) => p.status === "missed").length;
+          const ahead = all.filter((p: any) => p.status === "planned" && p.trainings.day >= today && p.attendance !== "no").length;
+          return { done, missed, ahead, rate: done + missed ? Math.round(done / (done + missed) * 100) : null };
+        })(),
+        pay_state: payState(c, (await paidUntilMap([c.id])).get(c.id), today),
+        paid_until: (await paidUntilMap([c.id])).get(c.id) ?? null,
+        history: (await clientTrainings(c.id, addDays(today, -60), addDays(today, -1), ["done", "missed"])).reverse().slice(0, 12),
+        note_pin: c.note_pin, note_pin_at: c.note_pin_at, away_reason: c.away_reason, last_seen_at: c.last_seen_at, bot_link: s.bot_username ? `https://t.me/${s.bot_username}` : null,
         form: { done: c.form_done, phone: c.phone, age: c.age, height_weight: c.height_weight, goal: c.goal, experience: c.experience, health: c.health, meds: c.meds, nutrition_interest: c.nutrition_interest, rules_accepted_at: c.rules_accepted_at },
       };
     }
 
     case "client_update": {
-      const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note"];
+      const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note", "note_pin", "note_pin_at"];
       const patch: any = {};
       for (const k of allowed) if (k in (b.fields ?? {})) patch[k] = b.fields[k];
       if (patch.tariff && patch.tariff !== "online" && !("status" in patch)) {
         const c = await q(db.from("clients").select("status").eq("id", Number(b.id)).single());
         if (c.status === "new") patch.status = "active";
       }
+      if (patch.note_pin === "") { patch.note_pin = null; patch.note_pin_at = null; }
       if (patch.tariff === "online") {
         patch.status = "active";
         await db.from("schedule_rules").delete().eq("client_id", Number(b.id));
@@ -647,7 +765,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     case "away_set": {
       const cid = Number(b.id);
       const away = !!b.away;
-      await q(db.from("clients").update({ away, away_note: away ? (b.note ?? null) : null }).eq("id", cid));
+      await q(db.from("clients").update({ away, away_note: away ? (b.note ?? null) : null, away_reason: away ? (b.reason === "sick" ? "sick" : "away") : null }).eq("id", cid));
       const parts = await q(db.from("participations").select("id, trainings!inner(day)").eq("client_id", cid)
         .eq("status", away ? "planned" : "away").gte("trainings.day", today));
       if (parts.length) await q(db.from("participations").update({ status: away ? "away" : "planned" }).in("id", parts.map((p: any) => p.id)));
@@ -657,10 +775,27 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "pay": {
       const c = await q(db.from("clients").select("*").eq("id", Number(b.client_id)).single());
-      const period = c.tariff === "pack" ? `pack:${today}` : String(b.period ?? billingMonth(today));
-      await q(db.from("payments").insert({ client_id: c.id, period, amount: priceOf(c, s.prices) }));
-      if (c.tariff === "pack") await q(db.from("clients").update({ pack_left: c.pack_left + c.pack_size }).eq("id", c.id));
-      return { ok: true };
+      if (c.tariff === "free" || c.tariff === "trial") fail(400, "Этому клиенту оплата не нужна");
+      if (c.tariff === "pack") {
+        await q(db.from("payments").insert({ client_id: c.id, period: `pack:${today}`, amount: priceOf(c, s.prices) }));
+        await q(db.from("clients").update({ pack_left: c.pack_left + c.pack_size }).eq("id", c.id));
+        return { ok: true };
+      }
+      const months = Math.min(12, Math.max(1, Number(b.months ?? 1)));
+      let start = b.period ? String(b.period) : null;
+      if (!start) {
+        const pu = (await paidUntilMap([c.id])).get(c.id);
+        const base = monthOf(today);
+        start = pu && pu >= base ? nextMonth(pu) : base;
+      }
+      const rows = [];
+      let per = start;
+      for (let i = 0; i < months; i++) { rows.push({ client_id: c.id, period: per, amount: priceOf(c, s.prices) }); per = nextMonth(per); }
+      const existing = await q(db.from("payments").select("period").eq("client_id", c.id).in("period", rows.map((r) => r.period)));
+      const have = new Set(existing.map((e: any) => e.period));
+      const fresh = rows.filter((r) => !have.has(r.period));
+      if (fresh.length) await q(db.from("payments").insert(fresh));
+      return { ok: true, until: rows[rows.length - 1].period };
     }
 
     case "unpay": {
@@ -672,7 +807,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "payments": {
       const period = String(b.period ?? billingMonth(today));
-      const clients = await q(db.from("clients").select("*").eq("status", "active").order("name"));
+      const clients = (await q(db.from("clients").select("*").eq("status", "active").eq("is_self", false).order("name"))).filter((c: any) => c.tariff !== "free" && c.tariff !== "trial");
       const pays = await q(db.from("payments").select("*").eq("period", period));
       const packPays = await q(db.from("payments").select("*").like("period", `pack:${period}%`));
       const paid: any[] = [], unpaid: any[] = [];
@@ -696,7 +831,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "notes_add": {
       const text = String(b.text ?? "").trim();
-      if (text) await q(db.from("notes").insert({ client_id: Number(b.client_id), text }));
+      if (text) await q(db.from("notes").insert({ client_id: b.client_id ? Number(b.client_id) : null, text }));
       return { ok: true };
     }
     case "notes_delete":
@@ -740,6 +875,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       }
       for (const p of people) {
         p.programs = await q(db.from("programs").select("id, name, last_used").eq("client_id", p.client_id).order("position"));
+        p.days = [...new Set((await q(db.from("schedule_rules").select("weekday").eq("client_id", p.client_id))).map((r: any) => r.weekday))].sort();
       }
       return { training: training ? { id: training.id, day: training.day, time: training.time } : null, people };
     }
@@ -760,7 +896,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     case "broadcast": {
       const text = String(b.text ?? "").trim();
       if (!text) fail(400, "Напишите сообщение");
-      let cq = db.from("clients").select("*").eq("status", "active").not("tg_id", "is", null);
+      let cq = db.from("clients").select("*").eq("status", "active").eq("is_self", false).not("tg_id", "is", null);
       if (!b.all) cq = cq.in("id", (b.client_ids ?? []).map(Number));
       const list = await q(cq);
       for (const c of list) await sendToClient(c, `Сообщение от тренера:\n\n${text}`, "message");
@@ -778,11 +914,11 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "tariff_stats": {
-      const clients = await q(db.from("clients").select("*").eq("status", "active"));
+      const clients = await q(db.from("clients").select("*").eq("status", "active").eq("is_self", false));
       const count = (f: (c: any) => boolean) => clients.filter(f).length;
       return {
         prices: s.prices,
-        counts: { "2x": count((c) => c.tariff === "2x"), "3x": count((c) => c.tariff === "3x"), online: count((c) => c.tariff === "online"), pack: count((c) => c.tariff === "pack"), nutrition: count((c) => c.nutrition) },
+        counts: { "2x": count((c) => c.tariff === "2x"), "3x": count((c) => c.tariff === "3x"), online: count((c) => c.tariff === "online"), pack: count((c) => c.tariff === "pack"), free: count((c) => c.tariff === "free"), nutrition: count((c) => c.nutrition) },
         total: clients.reduce((a: number, c: any) => a + priceOf(c, s.prices), 0),
       };
     }
@@ -791,9 +927,9 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 }
 
 async function loadProgram(id: number) {
-  const p = await q(db.from("programs").select("id, client_id, name, exercises(id, name, position, exercise_sets(id, position, weight, reps, feel))").eq("id", id).single());
+  const p = await q(db.from("programs").select("id, client_id, name, exercises(id, name, position, day, exercise_sets(id, position, weight, reps, feel))").eq("id", id).single());
   const exercises = (p.exercises ?? []).sort((a: any, z: any) => a.position - z.position).map((e: any) => ({
-    name: e.name,
+    name: e.name, day: e.day ?? null,
     sets: (e.exercise_sets ?? []).sort((a: any, z: any) => a.position - z.position).map((st: any) => ({ weight: st.weight, reps: st.reps, feel: st.feel })),
   }));
   return { id: p.id, client_id: p.client_id, name: p.name, exercises };
@@ -802,7 +938,7 @@ async function saveProgram(id: number, exercises: any[]) {
   await q(db.from("exercises").delete().eq("program_id", id));
   for (let i = 0; i < exercises.length; i++) {
     const e = exercises[i];
-    const ex = await q(db.from("exercises").insert({ program_id: id, name: String(e.name || "Упражнение"), position: i }).select("id").single());
+    const ex = await q(db.from("exercises").insert({ program_id: id, name: String(e.name || "Упражнение"), position: i, day: Number(e.day) >= 1 && Number(e.day) <= 7 ? Number(e.day) : null }).select("id").single());
     const sets = (e.sets ?? []).map((st: any, j: number) => ({
       exercise_id: ex.id, position: j, weight: String(st.weight ?? ""), reps: String(st.reps ?? ""),
       feel: ["easy", "mid", "hard"].includes(st.feel) ? st.feel : null,
