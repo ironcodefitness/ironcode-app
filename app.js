@@ -4,6 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
+const VERSION = "11";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DOW_LONG = ["", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
@@ -1076,7 +1077,7 @@ function onboardingScreen() {
     <label class="field"><span>Травмы, боли, болезни, ограничения</span><textarea class="input" data-k="health" rows="3" placeholder="Если нет — оставьте пустым">${esc(f.health)}</textarea></label>
     <div class="field"><span>Принимаете ли лекарства или препараты (гормональные, антидепрессанты и другие)?</span><div class="seg full"><button class="${f.meds_yes ? "" : "on"}" data-meds="0">Нет</button><button class="${f.meds_yes ? "on" : ""}" data-meds="1">Да</button></div>${f.meds_yes ? `<textarea class="input" data-k="meds" rows="2" placeholder="Какие именно?">${esc(f.meds)}</textarea>` : ""}</div>
     <div class="field"><span>Интересует ведение по питанию?</span><div class="seg full"><button class="${f.nutrition ? "" : "on"}" data-nut="0">Нет</button><button class="${f.nutrition ? "on" : ""}" data-nut="1">Да</button></div></div></div>
-    <button class="btn block" style="margin-top:16px" id="next">Далее — правила</button></div>`;
+    <button class="btn block" style="margin-top:16px" id="next">Далее — правила</button><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div></div>`;
   $app.querySelectorAll("[data-k]").forEach((i) => i.oninput = () => { f[i.dataset.k] = i.value; });
   $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { f.goal = b.dataset.goal; onboardingScreen(); });
   $app.querySelectorAll("[data-exp]").forEach((b) => b.onclick = () => { f.experience = b.dataset.exp; onboardingScreen(); });
