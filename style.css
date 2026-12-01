@@ -308,3 +308,8 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .ptr-c { width: 40px; height: 40px; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .ptr.ready .ptr-c { color: var(--primary); }
 .ptr.spinning .ptr-c { animation: sp .7s linear infinite; color: var(--primary); }
+
+/* iPhone home-screen app: the page always fills the whole screen, so the bottom menu sits on the very edge */
+html { height: 100%; height: -webkit-fill-available; }
+body { min-height: 100vh; min-height: -webkit-fill-available; }
+#app { min-height: 100vh; min-height: -webkit-fill-available; }
