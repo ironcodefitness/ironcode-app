@@ -49,7 +49,7 @@ function shortDay(d) { return `${DOW_SHORT[weekdayOf(d)]}, ${dayNum(d)} ${MONTHS
 function monthName(p) { return MONTHS[Number(p.slice(5, 7)) - 1]; }
 function monthTitle(p) { return `${monthName(p)} ${p.slice(0, 4)}`; }
 function shiftMonth(p, n) { let y = Number(p.slice(0, 4)), m = Number(p.slice(5, 7)) + n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, "0")}`; }
-function initials(n) { return String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""); }
+function initials(n) { return String(n || "?").split(/\s+/).filter((w) => /^[A-Za-zА-Яа-яЁё]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join(""); }
 function relDay(d) { if (d === state.today) return "Сегодня"; if (d === addDays(state.today, 1)) return "Завтра"; return shortDay(d); }
 function dateTimeShort(iso) { const d = new Date(iso); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
 function dateShort(iso) { const d = new Date(iso); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`; }
@@ -228,11 +228,9 @@ async function todayScreen() {
   if (!d || !cl) return;
   state.today = d.today;
   // Who trains with me, and who of them actually brings money.
-  const people = cl.clients.filter((c) => c.status === "active" && c.tariff !== "trial");
-  const payingList = people.filter((c) => c.tariff !== "free" && c.pay && (c.pay.state === "ok" || c.pay.state === "soon"));
-  const freeN = people.filter((c) => c.tariff === "free").length;
-  const unpaidN = people.filter((c) => c.tariff !== "free" && c.pay && c.pay.state === "expired").length;
-  const why = [freeN ? `${freeN} бесплатно` : "", unpaidN ? `${unpaidN} не оплатили` : ""].filter(Boolean).join(", ");
+  const g = groupPeople(cl.clients);
+  const people = g.all, payingList = g.paying;
+  const why = [g.ahead.length ? `${g.ahead.length} оплатили наперёд` : "", g.free.length ? `${g.free.length} бесплатно` : "", g.unpaid.length ? `${g.unpaid.length} не оплатили` : ""].filter(Boolean).join(", ");
   const renew = d.renew.map((c) => `<a class="row" href="#/client/${c.id}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)}</span></span>
     <span class="badge ${c.state === "expired" ? "bad" : "warn"}">${esc(c.state === "expired" && c.label === "не оплачено" ? "истёк" : c.label)}</span></a>`).join("");
   const isToday = d.trainings_day === d.today;
@@ -262,9 +260,23 @@ function payBadge(c) {
   const p = c.pay || {};
   if (c.status === "new") return '<span class="badge dark">Новый</span>';
   if (p.state === "none") return `<span class="badge grey">${esc(p.label)}</span>`;
+  if (isAhead(c)) return `<span class="badge dark">наперёд до ${MONTHS[Number(p.until.slice(5, 7)) - 1].slice(0, 3).toLowerCase()}</span>`;
   if (p.state === "ok") return `<span class="badge ok">✓ ${esc(p.label)}</span>`;
   if (p.state === "soon") return `<span class="badge warn">${esc(p.label)}</span>`;
   return `<span class="badge bad">${esc(p.label)}</span>`;
+}
+// Split everyone who trains into groups. Computed from payment dates every time,
+// so a prepaid client returns to "paying" by himself when his last paid month comes.
+function billingMonthOf(today) { return Number(today.slice(8, 10)) >= 20 ? shiftMonth(today.slice(0, 7), 1) : today.slice(0, 7); }
+function isAhead(c) { return isMonthlyTariff(c) && c.pay && c.pay.state === "ok" && c.pay.until && c.pay.until > billingMonthOf(state.today); }
+function isMonthlyTariff(c) { return c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online"; }
+function groupPeople(list) {
+  const all = list.filter((c) => c.status === "active" && c.tariff !== "trial");
+  const free = all.filter((c) => c.tariff === "free");
+  const unpaid = all.filter((c) => c.tariff !== "free" && c.pay && c.pay.state === "expired");
+  const ahead = all.filter(isAhead);
+  const paying = all.filter((c) => !free.includes(c) && !unpaid.includes(c) && !ahead.includes(c));
+  return { all, free, unpaid, ahead, paying };
 }
 async function clientsScreen() {
   loading();
@@ -272,7 +284,7 @@ async function clientsScreen() {
   if (!data) return;
   const cs = data.clients;
   const F = [
-    ["all", "Все", () => true], ["unpaid", "Не оплатили", (c) => c.pay && c.pay.state === "expired" && !c.away], ["new", "Новые", (c) => c.status === "new" || (c.linked && !c.form_done)],
+    ["all", "Все", () => true], ["paying", "Платят", (c) => groupPeople([c]).paying.length > 0], ["ahead", "Наперёд", isAhead], ["unpaid", "Не оплатили", (c) => c.pay && c.pay.state === "expired" && !c.away], ["new", "Новые", (c) => c.status === "new" || (c.linked && !c.form_done)],
     ["3x", "3 р/нед", (c) => c.tariff === "3x"], ["2x", "2 р/нед", (c) => c.tariff === "2x"], ["online", "Онлайн", (c) => c.tariff === "online"],
     ["pack", "Пакет", (c) => c.tariff === "pack"], ["free", "Бесплатно", (c) => c.tariff === "free"], ["trial", "Новички", (c) => c.tariff === "trial"],
     ["nutrition", "Питание", (c) => c.nutrition], ["away", "Отсутствуют", (c) => c.away],
@@ -295,7 +307,7 @@ async function clientsScreen() {
     }).join("") : '<div class="empty">Никого не найдено</div>';
   };
   $app.innerHTML = `<div class="screen">
-    ${title("Клиенты", `${cs.filter((c) => c.status === "active" && c.tariff !== "trial").length} тренируются · ${cs.filter((c) => c.status === "active" && c.tariff !== "free" && c.tariff !== "trial" && c.pay && (c.pay.state === "ok" || c.pay.state === "soon")).length} платят`, `<button class="btn sm" id="add">${I.plus} Добавить</button>`)}
+    ${title("Клиенты", `${groupPeople(cs).all.length} тренируются · ${groupPeople(cs).paying.length} платят`, `<button class="btn sm" id="add">${I.plus} Добавить</button>`)}
     <label class="search">${I.search}<input type="search" id="q" placeholder="Поиск по имени или @нику" aria-label="Поиск" value="${esc(clientsUi.q)}"></label>
     <div class="chips" style="margin:12px 0">${F.map(([k, t, f]) => `<button class="chip ${k === clientsUi.filter ? "on" : ""}" data-f="${k}">${esc(t)}${k !== "all" ? ` <small>${cs.filter(f).length}</small>` : ""}</button>`).join("")}</div>
     <div class="list" id="clist"></div>
