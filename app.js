@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "15";
+const VERSION = "16";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -212,7 +212,7 @@ function route() {
   }
   switch (page) {
     case "clients": return clientsScreen();
-    case "client": return clientCard(Number(a), qs.get("tab") || "profile");
+    case "client": return clientCard(Number(a), qs.get("tab") === "schedule" ? "schedule" : "profile");
     case "schedule": return scheduleScreen();
     case "move": return moveScreen(Number(a));
     case "weights": return weightsScreen(a ? Number(a) : null);
@@ -250,17 +250,17 @@ async function todayScreen() {
   const renew = d.renew.map((c) => `<a class="row" href="#/client/${c.id}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)}</span></span>
     <span class="badge ${c.state === "expired" ? "bad" : "warn"}">${esc(c.state === "expired" && c.label === "не оплачено" ? "истёк" : c.label)}</span></a>`).join("");
   const isToday = d.trainings_day === d.today;
-  const tr = d.trainings.map((t) => `<a class="row" href="#/schedule"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
-    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span><span class="chev">${I.right}</span></a>`).join("");
+  const tr = d.trainings.map((t) => `<div class="row"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
+    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span></div>`).join("");
   $app.innerHTML = `<div class="screen">
-    <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span><div class="grow"></div><a class="icon" href="#/settings" aria-label="Настройки">${I.gear}</a></div>
+    <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
     ${title("Сегодня", humanDay(d.today).toLowerCase())}
-    <div class="stats"><a class="stat" href="#/clients"><b>${people.length}</b><span>Всего тренируются</span></a><a class="stat" href="#/payments" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></a><a class="stat" href="#/schedule"><b>${d.stats.today}</b><span>Тренировок сегодня</span></a></div>
+    <div class="stats"><div class="stat"><b>${people.length}</b><span>Всего тренируются</span></div><div class="stat" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></div><div class="stat"><b>${d.stats.today}</b><span>Тренировок сегодня</span></div></div>
     ${people.length ? `<div class="muted" style="font-size:14px;margin:10px 4px 0">Платят ${payingList.length} из ${people.length}${why ? ` · не платят: ${why}` : ""}</div>` : ""}
     ${d.newbies.length ? `<div class="sec"><h2>Новые клиенты <span class="count">${d.newbies.length}</span></h2></div><div class="list">${d.newbies.map((c) => `<a class="row" href="#/client/${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Заполнил анкету — укажите тариф и расписание</span></span><span class="chev">${I.right}</span></a>`).join("")}</div>` : ""}
-    <div class="sec"><h2>Скоро продлевать ${d.renew.length ? `<span class="count">${d.renew.length}</span>` : ""}</h2><a class="link" href="#/payments">Все оплаты</a></div>
+    <div class="sec"><h2>Скоро продлевать ${d.renew.length ? `<span class="count">${d.renew.length}</span>` : ""}</h2></div>
     ${d.renew.length ? `<div class="list">${renew}</div>` : `<div class="card empty">Все оплатили</div>`}
-    <div class="sec"><h2>Тренировки ${isToday ? "сегодня" : "завтра"}</h2><a class="link" href="#/schedule">Расписание</a></div>
+    <div class="sec"><h2>Тренировки ${isToday ? "сегодня" : "завтра"}</h2></div>
     ${d.trainings.length ? `<div class="list">${tr}</div>` : `<div class="card empty">Тренировок нет</div>`}
   </div>${nav("today")}`;
 }
@@ -323,7 +323,7 @@ async function clientsScreen() {
     }).join("") : '<div class="empty">Никого не найдено</div>';
   };
   $app.innerHTML = `<div class="screen">
-    ${title("Клиенты", `${groupPeople(cs).all.length} тренируются · ${groupPeople(cs).paying.length} платят`, `<button class="btn sm" id="add">${I.plus} Добавить</button>`)}
+    ${title("Клиенты", `${groupPeople(cs).all.length} тренируются · ${groupPeople(cs).paying.length} платят`)}
     <label class="search">${I.search}<input type="search" id="q" placeholder="Поиск по имени или @нику" aria-label="Поиск" value="${esc(clientsUi.q)}"></label>
     <div class="chips" style="margin:12px 0">${F.map(([k, t, f]) => `<button class="chip ${k === clientsUi.filter ? "on" : ""}" data-f="${k}">${esc(t)}${k !== "all" ? ` <small>${cs.filter(f).length}</small>` : ""}</button>`).join("")}</div>
     <div class="list" id="clist"></div>
@@ -332,7 +332,6 @@ async function clientsScreen() {
   draw();
   document.getElementById("q").oninput = (e) => { clientsUi.q = e.target.value; draw(); };
   $app.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { clientsUi.filter = b.dataset.f; $app.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
-  document.getElementById("add").onclick = addClientSheet;
 }
 function addClientSheet() {
   let tariff = "3x";
@@ -364,16 +363,15 @@ async function clientCard(id, tab) {
       <div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:4px"><h2 style="font-size:22px;font-weight:800">${esc(c.name)}</h2><button class="icon" style="width:30px;height:30px;background:none" id="rename" aria-label="Изменить имя">${I.pen}</button></div>
         ${c.tg_username ? `<div class="muted">@${esc(c.tg_username)}</div>` : ""}<div class="muted" style="font-size:14px">${c.linked ? lastSeen(d.last_seen_at) : "не подключён к боту"}</div>
         <span class="badge ${ps.state === "expired" ? "bad" : ps.state === "soon" ? "warn" : ps.state === "none" ? "grey" : "ok"}" style="display:inline-block;margin-top:8px">Абонемент: ${esc(untilText)}</span></div></div>
-    <div class="btns" style="margin-top:14px">${!c.linked && d.invite_link ? `<button class="btn soft sm" id="inv">${I.link} Ссылка</button>` : `<button class="btn soft sm" id="bot">${I.link} Ссылка на бота</button>`}
+    <div class="btns" style="margin-top:14px">${!c.linked && d.invite_link ? `<button class="btn soft sm" id="inv">${I.link} Ссылка для клиента</button>` : ""}
       <a class="btn soft sm" href="#/preview/${c.id}">${I.eye} Превью</a></div></div>`;
   const status = `<div class="card" style="margin-top:10px"><b style="font-size:17px">Статус клиента</b>
     <div class="muted" style="font-size:14px;line-height:1.4;margin-top:4px">Болеет или уехал — его тренировки убираются из расписания. Когда вернётся, нажмите ещё раз.</div>
-    <div class="status3"><button class="sbtn ${c.away && d.away_reason === "sick" ? "on" : ""}" data-away="sick">${I.thermo}Болеет</button>
-      <button class="sbtn ${c.away && d.away_reason !== "sick" ? "on" : ""}" data-away="away">${I.plane}Отсутствует</button>
-      <button class="sbtn ${ps.state === "expired" ? "on red" : ""}" id="paybtn">${I.card}${ps.state === "expired" ? "Не оплатил" : ps.state === "none" ? "Без оплаты" : "Оплачено"}</button></div></div>`;
+    <div class="status3" style="grid-template-columns:1fr 1fr"><button class="sbtn ${c.away && d.away_reason === "sick" ? "on" : ""}" data-away="sick">${I.thermo}Болеет</button>
+      <button class="sbtn ${c.away && d.away_reason !== "sick" ? "on" : ""}" data-away="away">${I.plane}Отсутствует</button></div></div>`;
   const pin = d.note_pin ? `<div class="pin" style="margin-top:10px">${I.pin}<span class="txt"><b>${esc(d.note_pin)}</b>${d.note_pin_at ? `<br><span class="muted" style="font-size:13px">${dateShort(d.note_pin_at + "T12:00:00")}</span>` : ""}</span><button class="icon" style="background:none;width:30px;height:30px" id="pin-edit" aria-label="Изменить пометку">${I.pen}</button></div>`
     : `<button class="card" id="pin-edit" style="margin-top:10px;width:100%;border:none;display:flex;align-items:center;gap:10px;color:var(--amber-text);font-weight:700;font-size:16px">${I.pin} Добавить пометку</button>`;
-  const tabs = `<div class="tabs"><button class="${tab === "profile" ? "on" : ""}" data-tab="profile">${I.user} Профиль</button><button class="${tab === "schedule" ? "on" : ""}" data-tab="schedule">${I.cal18} Расписание</button><button class="${tab === "weights" ? "on" : ""}" data-tab="weights">${I.dumbbell18} Веса</button></div>`;
+  const tabs = `<div class="tabs"><button class="${tab === "profile" ? "on" : ""}" data-tab="profile">${I.user} Профиль</button><button class="${tab === "schedule" ? "on" : ""}" data-tab="schedule">${I.cal18} Расписание</button></div>`;
   let body = "";
   if (tab === "profile") {
     const st = d.stats;
@@ -387,10 +385,7 @@ async function clientCard(id, tab) {
       ${c.tariff !== "free" && c.tariff !== "trial" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
       ${payBlock(c, d)}
       ${formHtml(d.form)}
-      <div class="sec"><h2>Заметки</h2></div>
-      <div class="stack">${d.notes.map((n) => `<div class="card" style="display:flex;gap:10px"><span style="flex:1"><span style="font-size:15px;line-height:1.45;white-space:pre-line">${esc(n.text)}</span><br><span class="dim" style="font-size:12px">${dateTimeShort(n.created_at)}</span></span><button class="icon" data-note="${n.id}" aria-label="Удалить заметку">${I.trash}</button></div>`).join("")}</div>
-      <div style="display:flex;gap:8px;margin-top:10px"><input class="input" id="note" placeholder="Новая заметка…" aria-label="Новая заметка" style="min-width:0"><button class="btn" id="add-note">Добавить</button></div>
-      <div class="stack" style="margin-top:24px">${c.linked ? `<a class="btn soft block" href="#/broadcast/${c.id}">${I.send} Написать клиенту</a>` : ""}<button class="btn danger block" id="archive">Убрать из клиентов</button></div>`;
+      <div class="stack" style="margin-top:24px"><button class="btn danger block" id="archive">Убрать из клиентов</button></div>`;
   } else if (tab === "schedule") {
     body = c.tariff === "online" ? '<div class="card muted">Онлайн-клиент — без расписания.</div>' : `
       <div class="sec" style="margin-top:4px"><h2>Постоянное время</h2><button class="link" id="edit-rules">Изменить</button></div>
@@ -406,7 +401,6 @@ async function clientCard(id, tab) {
 
   document.getElementById("rename").onclick = async () => { const v = await promptSheet("Имя клиента", c.name); if (v && await run(() => api("client_update", { id, fields: { name: v } }), "Сохранено")) reload(); };
   const inv = document.getElementById("inv"); if (inv) inv.onclick = () => copyText(d.invite_link, "Ссылка скопирована — отправьте её клиенту");
-  const bot = document.getElementById("bot"); if (bot) bot.onclick = () => copyText(d.bot_link || "", "Ссылка на бота скопирована");
   $app.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { location.hash = `#/client/${id}?tab=${b.dataset.tab}`; });
   $app.querySelectorAll("[data-away]").forEach((b) => b.onclick = async () => {
     const reason = b.dataset.away;
@@ -415,7 +409,6 @@ async function clientCard(id, tab) {
     const note = await promptSheet(reason === "sick" ? "Болеет — до какого числа?" : "Отсутствует — до какого числа?", "", "Например: до 14 декабря (можно пусто)", "Отметить");
     if (await run(() => api("away_set", { id, away: true, reason, note }), "Отмечено — клиент убран из расписания")) reload();
   });
-  document.getElementById("paybtn").onclick = () => payBlockSheet(c, d, reload);
   document.getElementById("pin-edit").onclick = () => {
     const sh = openSheet(`${sheetHead("Пометка")}<textarea class="input" id="pt" rows="3" placeholder="Например: колено болит, без приседа">${esc(d.note_pin || "")}</textarea>
       <label class="field"><span>Дата (необязательно)</span><input class="input" id="pd" type="date" value="${esc(d.note_pin_at || state.today)}"></label>
@@ -428,8 +421,6 @@ async function clientCard(id, tab) {
     $app.querySelectorAll("[data-pack]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { pack_size: Number(b.dataset.pack) } }))) reload(); });
     const food = document.getElementById("food"); if (food) food.onclick = async () => { if (await run(() => api("client_update", { id, fields: { nutrition: !c.nutrition } }), "Сохранено")) reload(); };
     bindPayBlock(c, d, reload);
-    $app.querySelectorAll("[data-note]").forEach((b) => b.onclick = async () => { if (await confirmSheet("Удалить заметку?", "Удалить") && await run(() => api("notes_delete", { id: Number(b.dataset.note) }))) reload(); });
-    document.getElementById("add-note").onclick = async () => { const t = document.getElementById("note").value.trim(); if (t && await run(() => api("notes_add", { client_id: id, text: t }), "Заметка добавлена")) reload(); };
     document.getElementById("archive").onclick = async () => { if (await confirmSheet(`Убрать ${c.name} из клиентов? Его тренировки пропадут из расписания.`, "Убрать") && await run(() => api("client_update", { id, fields: { status: "archived" } }), "Клиент убран")) location.hash = "#/clients"; };
   } else if (tab === "schedule") {
     const er = document.getElementById("edit-rules"); if (er) er.onclick = () => rulesSheet(id, d.rules, () => reload("schedule"));
@@ -562,7 +553,7 @@ function slotCard(t, withTime = true) {
   return `<div class="slot ${group ? "group" : ""}">${group ? `<div class="gh">${I.bolt} Совместная тренировка</div>` : ""}
     ${withTime ? `<div class="sh">${t.time}</div>` : ""}
     ${t.people.map(personRow).join("")}${t.cancelled.map(cancelRow).join("")}
-    ${t.people.length ? `<div class="acts"><button class="btn soft sm" data-addto="${t.day}|${t.time}">+ Клиент</button></div>` : ""}</div>`;
+</div>`;
 }
 function renderList(d) {
   const byDay = new Map();
@@ -589,12 +580,11 @@ function renderGraph(d) {
     <div class="tl">${times.length ? times.map((time) => {
       const t = tr.find((x) => x.time === time);
       if (t && t.people.length) return `<div class="tm">${time}</div><div>${slotCard(t, false)}</div>`;
-      if (t && t.cancelled.length) return `<div class="tm">${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><button class="free" data-free="${time}"><span>+ свободно</span></button></div>`;
-      return `<div class="tm">${time}</div><button class="free" data-free="${time}"><span>+ свободно</span></button>`;
+      if (t && t.cancelled.length) return `<div class="tm">${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
+      return `<div class="tm">${time}</div><div class="free"><span>свободно</span></div>`;
     }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
   document.querySelectorAll("[data-week]").forEach((b) => b.onclick = () => { sched.day = addDays(sched.day, Number(b.dataset.week)); scheduleScreen(); });
-  document.querySelectorAll("[data-free]").forEach((b) => b.onclick = () => slotActionSheet(day, b.dataset.free));
   bindSlots();
 }
 function bindSlots() {
@@ -926,12 +916,10 @@ async function paymentsScreen(period) {
       <div style="font-size:32px;font-weight:800;margin:6px 0 10px" class="green">${d.received} €</div><div class="progress"><div style="width:${pct}%"></div></div>
       ${d.unpaid.length ? `<div class="red" style="font-size:14px;margin-top:10px">Не оплатили: ${d.unpaid.length} · ${d.owed} €</div>` : ""}</div>
     <div class="sec"><h2>Не оплатили ${d.unpaid.length ? `<span class="count">${d.unpaid.length}</span>` : ""}</h2></div>
-    <div class="list">${d.unpaid.length ? d.unpaid.map((c) => `<div class="row"><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)} · ${esc(c.due)}</span></a><b>${c.price} €</b><button class="btn dark sm" data-pay="${c.id}">Оплатил</button></div>`).join("") : '<div class="empty">Все оплатили</div>'}</div>
+    <div class="list">${d.unpaid.length ? d.unpaid.map((c) => `<div class="row"><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)} · ${esc(c.due)}</span></a><b>${c.price} €</b><span class="chev">${I.right}</span></div>`).join("") : '<div class="empty">Все оплатили</div>'}</div>
     <div class="sec"><h2>Оплатили</h2></div>
-    <div class="list">${d.paid.length ? d.paid.map((c) => `<div class="row"><span class="green">${I.check}</span><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)} · ${dateShort(c.date)}</span></a><b>${c.amount} €</b><button class="icon" data-unpay="${c.payment_id}" aria-label="Отменить оплату">${I.x}</button></div>`).join("") : '<div class="empty">Пока никто</div>'}</div>
-    <p class="muted" style="font-size:13px;line-height:1.45;margin:14px 4px">Оплату наперёд (за несколько месяцев) отмечайте в карточке клиента.</p></div>${nav("payments")}`;
-  $app.querySelectorAll("[data-pay]").forEach((b) => b.onclick = async () => { b.disabled = true; if (await run(() => api("pay", { client_id: Number(b.dataset.pay), period: d.period, months: 1 }), "Оплата отмечена")) paymentsScreen(d.period); else b.disabled = false; });
-  $app.querySelectorAll("[data-unpay]").forEach((b) => b.onclick = async () => { if (await confirmSheet("Отменить отметку об оплате?", "Отменить") && await run(() => api("unpay", { payment_id: Number(b.dataset.unpay) }), "Отменено")) paymentsScreen(d.period); });
+    <div class="list">${d.paid.length ? d.paid.map((c) => `<div class="row"><span class="green">${I.check}</span><a class="grow" href="#/client/${c.id}"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)} · ${dateShort(c.date)}</span></a><b>${c.amount} €</b><span class="chev">${I.right}</span></div>`).join("") : '<div class="empty">Пока никто</div>'}</div>
+    <p class="muted" style="font-size:13px;line-height:1.45;margin:14px 4px">Чтобы отметить оплату, откройте клиента и нажмите «Оплатил».</p></div>${nav("payments")}`;
 }
 
 async function notesScreen() {
@@ -1045,7 +1033,7 @@ function clientHomeHtml(d, preview) {
   }
   const week = [];
   for (let i = 0; i < 7; i++) { const dd = addDays(d.today, i); const t = d.trainings.find((x) => x.day === dd); week.push(`<div class="day ${t && n && t.id === n.id ? "on" : ""}" style="${t && t.attendance === "no" ? "opacity:.45;text-decoration:line-through" : ""}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${t ? "<i></i>" : '<i style="background:transparent"></i>'}</div>`); }
-  return `<div class="topbar"><img class="logo" src="${LOGO}" alt="Iron Code Fitness"><span class="brand">Iron Code</span><div class="grow"></div>${preview ? "" : `<a class="icon" href="#/reminders" aria-label="Напоминания">${I.bell}</a>`}</div>
+  return `<div class="topbar"><img class="logo" src="${LOGO}" alt="Iron Code Fitness"><span class="brand">Iron Code</span></div>
     ${title("Привет, " + d.client.name.split(" ")[0])}
     <div class="stack">${hero}${pay}</div>
     ${P.tariff !== "online" && d.client.status !== "new" ? `<div class="sec"><h2>Ближайшие 7 дней</h2></div><div class="days">${week.join("")}</div>` : ""}
