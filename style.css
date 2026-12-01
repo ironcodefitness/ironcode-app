@@ -313,3 +313,9 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 html { height: 100%; height: -webkit-fill-available; }
 body { min-height: 100vh; min-height: -webkit-fill-available; }
 #app { min-height: 100vh; min-height: -webkit-fill-available; }
+
+/* Home-screen app on iPhone: iOS blurs everything that sits right under the clock.
+   A solid strip covers that zone, so content never shows up blurred there; pages start below it. */
+html.standalone body::before { height: calc(env(safe-area-inset-top, 0px) + 40px); }
+html.standalone .screen { padding-top: calc(env(safe-area-inset-top, 0px) + 46px); }
+html.standalone .ptr { top: calc(env(safe-area-inset-top, 0px) - 4px); }

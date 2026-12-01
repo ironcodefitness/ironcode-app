@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "22";
+const VERSION = "23";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -13,6 +13,7 @@ const MONTHS_GEN = ["января", "февраля", "марта", "апрел�
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 
 const state = { me: null, today: null };
+if (!TG && (window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches)) document.documentElement.classList.add("standalone");
 const $app = document.getElementById("app");
 
 // ---------- helpers ----------
