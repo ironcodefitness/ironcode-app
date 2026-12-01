@@ -296,3 +296,8 @@ textarea.input { height: auto; }
 /* while typing: hide the bottom menu so it does not cover the field */
 body.typing .nav { display: none; }
 body.typing .screen { padding-bottom: 40vh; }
+
+/* home-screen app: solid background under the status bar, menu glued to the very bottom */
+html, body { min-height: 100%; background: var(--bg); }
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 20; }
+.nav { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
