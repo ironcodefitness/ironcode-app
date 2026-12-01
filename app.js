@@ -265,21 +265,20 @@ function renderSchedule() {
     const dd = addDays(monday, i);
     const busy = d.trainings.filter((t) => t.day === dd && t.people.some((p) => p.attendance !== "no")).length;
     const total = ((d.work_hours && d.work_hours[String(weekdayOf(dd))]) || []).length;
-    days.push(`<button class="day ${dd === day ? "on" : ""} ${dd === state.today ? "today" : ""}" data-day="${dd}">
+    days.push(`<button class="day ${dd === day ? "on" : ""} ${dd === state.today ? "today" : ""} ${busy ? "busy" : ""}" data-day="${dd}">
       <span style="font-size: 12px">${DOW_SHORT[weekdayOf(dd)]}</span><b>${dayNum(dd)}</b><small>${busy}${total ? "/" + Math.max(total, busy) : ""}</small></button>`);
   }
   const slots = slotsForDay(day);
   const busyCount = slots.filter((s) => s.people.length).length;
-  const awayLine = d.away && d.away.length ? `<div class="card warn" style="margin-top:10px;font-size:13px"><span class="amber">Отсутствуют:</span> ${d.away.map((c) => esc(c.name) + (c.away_note ? ` (${esc(c.away_note)})` : "")).join(", ")}</div>` : "";
+  const awayLine = d.away && d.away.length ? `<div class="card warn" style="margin-top:14px;font-size:15px"><span class="amber">Отсутствуют:</span> ${d.away.map((c) => esc(c.name) + (c.away_note ? ` (${esc(c.away_note)})` : "")).join(", ")}</div>` : "";
   $app.innerHTML = `<div class="screen">
     <div class="head"><img class="logo" src="${LOGO}" alt=""><div class="grow"><div class="sub">${esc(humanDay(day))}</div><h1>Расписание</h1></div>
       <a class="icon-btn" href="#/tariffs" aria-label="Тарифы и рабочий график"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a></div>
     <div class="weeknav"><button data-week="-7">${I.left} Пред. неделя</button><button data-week="0">Сегодня</button><button data-week="7">След. неделя ${I.right}</button></div>
     <div class="days">${days.join("")}</div>
-    <div style="display:flex;gap:14px;padding:12px 4px 4px;font-size: 13px;color:var(--muted)">
-      <span>Занято: ${busyCount}</span><span>Свободно: ${slots.length - busyCount}</span></div>
+    <div class="label">${esc(humanDay(day))} · занято ${busyCount} из ${slots.length}</div>
+    ${slots.length ? `<div class="slots">${slots.map(slotHtml).join("")}</div>` : `<div class="card empty">В этот день нет рабочих часов. Их можно добавить в настройках (шестерёнка вверху).</div>`}
     ${awayLine}
-    <div class="stack" style="margin-top:10px">${slots.length ? slots.map(slotHtml).join("") : `<div class="empty">В этот день нет рабочих часов. Их можно добавить в настройках (шестерёнка вверху).</div>`}</div>
   </div>${nav("schedule")}`;
 
   $app.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; sched.open = null; renderSchedule(); });
@@ -306,8 +305,8 @@ function slotHtml(s) {
   if (!s.people.length) {
     return `<div class="slot free"><button class="slot-head" data-slot="${s.time}">
       <span class="slot-time">${s.time}</span>
-      <span class="names"><span class="t">Свободно</span><span class="s ${s.absent.length ? "red" : ""}">${s.absent.length ? esc(s.absent.join(", ")) + " — не придёт" : "Нажмите, чтобы записать клиента"}</span></span>
-      <span class="plus">+</span></button></div>`;
+      <span class="names"><span class="t">Свободно</span>${s.absent.length ? `<span class="s red">${esc(s.absent.join(", "))} — не придёт</span>` : ""}</span>
+      <span class="plus">＋</span></button></div>`;
   }
   const open = sched.open === s.time;
   const group = s.people.length > 1;
@@ -329,7 +328,7 @@ function slotHtml(s) {
   return `<div class="slot busy ${open ? "open" : ""}"><button class="slot-head" data-slot="${s.time}">
     <span class="slot-time">${s.time}</span>
     <span class="names"><span class="t">${title}</span><span class="s">${sub}</span></span>
-    ${group ? `<span class="badge solid">${s.people.length} чел.</span>` : ""}</button>${body}</div>`;
+    ${group ? `<span class="badge solid">${s.people.length}</span>` : ""}<span class="chev">${open ? "⌄" : "›"}</span></button>${body}</div>`;
 }
 
 let clientsCache = null;
@@ -393,7 +392,7 @@ async function moveScreen(pid) {
       <div class="weeknav" style="margin:0 0 8px"><button data-week="-7">${I.left} Пред.</button><button data-week="7">След. ${I.right}</button></div>
       <div class="days">${days.join("")}</div>
       <div class="label">Время</div>
-      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${cells || '<div class="muted">Нет рабочих часов в этот день</div>'}</div>
+      <div class="timegrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${cells || '<div class="muted">Нет рабочих часов в этот день</div>'}</div>
       <button class="btn ghost block" style="margin-top:8px" id="other">Другое время…</button>
       <div class="label">Что переносим</div>
       <div class="seg"><button class="${st.all ? "" : "on"}" data-all="0">Только эту</button><button class="${st.all ? "on" : ""}" data-all="1">Все следующие</button></div>
