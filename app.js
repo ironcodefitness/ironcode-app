@@ -224,18 +224,25 @@ function renderGuest() {
 // =====================================================================
 async function todayScreen() {
   loading();
-  const d = await run(() => api("today"));
-  if (!d) return;
+  const [d, cl] = await Promise.all([run(() => api("today")), run(() => getClients(true))]);
+  if (!d || !cl) return;
   state.today = d.today;
+  // Who trains with me, and who of them actually brings money.
+  const people = cl.clients.filter((c) => c.status === "active" && c.tariff !== "trial");
+  const payingList = people.filter((c) => c.tariff !== "free" && c.pay && (c.pay.state === "ok" || c.pay.state === "soon"));
+  const freeN = people.filter((c) => c.tariff === "free").length;
+  const unpaidN = people.filter((c) => c.tariff !== "free" && c.pay && c.pay.state === "expired").length;
+  const why = [freeN ? `${freeN} бесплатно` : "", unpaidN ? `${unpaidN} не оплатили` : ""].filter(Boolean).join(", ");
   const renew = d.renew.map((c) => `<a class="row" href="#/client/${c.id}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)}</span></span>
     <span class="badge ${c.state === "expired" ? "bad" : "warn"}">${esc(c.state === "expired" && c.label === "не оплачено" ? "истёк" : c.label)}</span></a>`).join("");
   const isToday = d.trainings_day === d.today;
   const tr = d.trainings.map((t) => `<a class="row" href="#/schedule"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
-    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s red" style="margin:-2px 0 2px 16px">не оплачено</span>' : ""}`).join("")}</span><span class="chev">${I.right}</span></a>`).join("");
+    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span><span class="chev">${I.right}</span></a>`).join("");
   $app.innerHTML = `<div class="screen">
     <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span><div class="grow"></div><a class="icon" href="#/settings" aria-label="Настройки">${I.gear}</a></div>
     ${title("Сегодня", humanDay(d.today).toLowerCase())}
-    <div class="stats"><a class="stat" href="#/clients"><b>${d.stats.clients}</b><span>Клиентов</span></a><a class="stat" href="#/payments"><b>${d.stats.active}</b><span>Активных абонементов</span></a><a class="stat" href="#/schedule"><b>${d.stats.today}</b><span>Тренировок сегодня</span></a></div>
+    <div class="stats"><a class="stat" href="#/clients"><b>${people.length}</b><span>Всего тренируются</span></a><a class="stat" href="#/payments" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></a><a class="stat" href="#/schedule"><b>${d.stats.today}</b><span>Тренировок сегодня</span></a></div>
+    ${people.length ? `<div class="muted" style="font-size:14px;margin:10px 4px 0">Платят ${payingList.length} из ${people.length}${why ? ` · не платят: ${why}` : ""}</div>` : ""}
     ${d.newbies.length ? `<div class="sec"><h2>Новые клиенты <span class="count">${d.newbies.length}</span></h2></div><div class="list">${d.newbies.map((c) => `<a class="row" href="#/client/${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Заполнил анкету — укажите тариф и расписание</span></span><span class="chev">${I.right}</span></a>`).join("")}</div>` : ""}
     <div class="sec"><h2>Скоро продлевать ${d.renew.length ? `<span class="count">${d.renew.length}</span>` : ""}</h2><a class="link" href="#/payments">Все оплаты</a></div>
     ${d.renew.length ? `<div class="list">${renew}</div>` : `<div class="card empty">Все оплатили</div>`}
@@ -288,7 +295,7 @@ async function clientsScreen() {
     }).join("") : '<div class="empty">Никого не найдено</div>';
   };
   $app.innerHTML = `<div class="screen">
-    ${title("Клиенты", `${cs.length} клиентов`, `<button class="btn sm" id="add">${I.plus} Добавить</button>`)}
+    ${title("Клиенты", `${cs.filter((c) => c.status === "active" && c.tariff !== "trial").length} тренируются · ${cs.filter((c) => c.status === "active" && c.tariff !== "free" && c.tariff !== "trial" && c.pay && (c.pay.state === "ok" || c.pay.state === "soon")).length} платят`, `<button class="btn sm" id="add">${I.plus} Добавить</button>`)}
     <label class="search">${I.search}<input type="search" id="q" placeholder="Поиск по имени или @нику" aria-label="Поиск" value="${esc(clientsUi.q)}"></label>
     <div class="chips" style="margin:12px 0">${F.map(([k, t, f]) => `<button class="chip ${k === clientsUi.filter ? "on" : ""}" data-f="${k}">${esc(t)}${k !== "all" ? ` <small>${cs.filter(f).length}</small>` : ""}</button>`).join("")}</div>
     <div class="list" id="clist"></div>
