@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "14";
+const VERSION = "15";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -562,7 +562,7 @@ function slotCard(t, withTime = true) {
   return `<div class="slot ${group ? "group" : ""}">${group ? `<div class="gh">${I.bolt} Совместная тренировка</div>` : ""}
     ${withTime ? `<div class="sh">${t.time}</div>` : ""}
     ${t.people.map(personRow).join("")}${t.cancelled.map(cancelRow).join("")}
-    ${t.people.length ? `<div class="acts"><a class="btn sm" href="#/workout/${t.id}">Начать тренировку</a><button class="btn soft sm" data-addto="${t.day}|${t.time}">+ Клиент</button></div>` : ""}</div>`;
+    ${t.people.length ? `<div class="acts"><button class="btn soft sm" data-addto="${t.day}|${t.time}">+ Клиент</button></div>` : ""}</div>`;
 }
 function renderList(d) {
   const byDay = new Map();
