@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "16";
+const VERSION = "17";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -51,6 +51,9 @@ function shortDay(d) { return `${DOW_SHORT[weekdayOf(d)]}, ${dayNum(d)} ${MONTHS
 function monthName(p) { return MONTHS[Number(p.slice(5, 7)) - 1]; }
 function monthTitle(p) { return `${monthName(p)} ${p.slice(0, 4)}`; }
 function shiftMonth(p, n) { let y = Number(p.slice(0, 4)), m = Number(p.slice(5, 7)) + n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, "0")}`; }
+function mins(t) { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); }
+// A free hour is hidden when a training starts less than an hour before or after it (e.g. 18:30 covers 18:00 and 19:00).
+function clashes(time, busyTimes) { return busyTimes.some((b) => b !== time && Math.abs(mins(b) - mins(time)) < 60); }
 function plural(n, one, few, many) { const a = Math.abs(n) % 100, b = a % 10; return `${n} ${a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many}`; }
 function initials(n) { return String(n || "?").split(/\s+/).filter((w) => /^[A-Za-zА-Яа-яЁё]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join(""); }
 function relDay(d) { if (d === state.today) return "Сегодня"; if (d === addDays(state.today, 1)) return "Завтра"; return shortDay(d); }
@@ -573,6 +576,7 @@ function renderGraph(d) {
   const wh = (d.work_hours && d.work_hours[String(weekdayOf(day))]) || [];
   const tr = d.trainings.filter((t) => t.day === day);
   const times = [...new Set([...wh, ...tr.filter((t) => t.people.length || t.cancelled.length).map((t) => t.time)])].sort();
+  const busy = tr.filter((t) => t.people.length).map((t) => t.time);
   const end = addDays(monday, 6);
   const range = `${dayNum(monday)} ${MONTHS_GEN[Number(monday.slice(5, 7)) - 1].slice(0, 3)} – ${dayNum(end)} ${MONTHS_GEN[Number(end.slice(5, 7)) - 1].slice(0, 3)}`;
   document.getElementById("sbody").innerHTML = `<div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>${range}</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
@@ -581,6 +585,7 @@ function renderGraph(d) {
       const t = tr.find((x) => x.time === time);
       if (t && t.people.length) return `<div class="tm">${time}</div><div>${slotCard(t, false)}</div>`;
       if (t && t.cancelled.length) return `<div class="tm">${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
+      if (clashes(time, busy)) return "";
       return `<div class="tm">${time}</div><div class="free"><span>свободно</span></div>`;
     }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
@@ -682,13 +687,15 @@ async function moveScreen(pid) {
     const wh = st.data.work_hours[String(weekdayOf(st.day))] || [];
     const tr = st.data.trainings.filter((t) => t.day === st.day);
     const times = [...new Set([...wh, ...tr.filter((t) => t.people.length).map((t) => t.time)])].sort();
+    const busy = tr.filter((t) => t.people.length && !(st.day === src.t.day && t.time === src.t.time && t.people.length === 1)).map((t) => t.time);
     const max = st.data.group_max || 3;
     const cells = times.map((time) => {
       const t = tr.find((x) => x.time === time);
       const n = t ? t.people.length : 0;
       const same = st.day === src.t.day && time === src.t.time;
-      const full = n >= max || same;
-      const note = same ? "сейчас" : n === 0 ? "свободно" : full ? "занято" : `группа ${n}/${max}`;
+      const overlap = n === 0 && clashes(time, busy);
+      const full = n >= max || same || overlap;
+      const note = same ? "сейчас" : overlap ? "рядом другая" : n === 0 ? "свободно" : full ? "занято" : `группа ${n}/${max}`;
       const on = time === st.time;
       return `<button class="day ${on ? "on" : ""}" style="height:58px;${full && !on ? "opacity:.4" : ""}" ${full ? "disabled" : `data-time="${time}"`}><b>${time}</b><span style="font-size:12px">${note}</span></button>`;
     }).join("");
