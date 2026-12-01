@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "18";
+const VERSION = "19";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -155,25 +155,45 @@ function renderLogin(msg) {
   document.getElementById("login").onclick = startLogin;
 }
 let pollTimer;
+// Home-screen login: the code is remembered, so the login finishes even if iPhone reloads the app
+// while the person is in Telegram.
 async function startLogin() {
-  const st = document.getElementById("login-status");
   const r = await run(() => api("login_start"));
   if (!r) return;
-  st.textContent = "Ждём подтверждения в Telegram…";
-  window.location.href = r.link;
+  storeSet("loginCode", JSON.stringify({ code: r.code, at: Date.now() }));
+  waitLogin();
+  const start = r.link.split("start=")[1];
+  const bot = r.link.split("t.me/")[1].split("?")[0];
+  // Open the Telegram app directly; fall back to the t.me link.
+  window.location.href = `tg://resolve?domain=${bot}&start=${start}`;
+  setTimeout(() => { if (document.visibilityState === "visible" && !storeGet("session")) window.location.href = r.link; }, 1500);
+}
+function pendingLogin() {
+  try { const p = JSON.parse(storeGet("loginCode") || "null"); return p && Date.now() - p.at < 15 * 60000 ? p.code : null; } catch { return null; }
+}
+async function checkLogin() {
+  const code = pendingLogin();
+  if (!code) return false;
+  const p = await api("login_poll", { code }).catch(() => null);
+  if (p && p.token) { clearInterval(pollTimer); storeSet("loginCode", null); storeSet("session", p.token); boot(); return true; }
+  return false;
+}
+function waitLogin() {
+  const st = document.getElementById("login-status");
+  if (st) st.textContent = "Ждём подтверждения в Telegram… Нажмите там «Старт» и вернитесь сюда.";
   clearInterval(pollTimer);
   let tries = 0;
   pollTimer = setInterval(async () => {
-    if (++tries > 150) { clearInterval(pollTimer); st.textContent = "Время вышло. Нажмите «Войти» ещё раз."; return; }
-    const p = await api("login_poll", { code: r.code }).catch(() => null);
-    if (p && p.token) { clearInterval(pollTimer); storeSet("session", p.token); boot(); }
+    if (++tries > 300) { clearInterval(pollTimer); storeSet("loginCode", null); const s2 = document.getElementById("login-status"); if (s2) s2.textContent = "Время вышло. Нажмите «Войти» ещё раз."; return; }
+    await checkLogin();
   }, 2000);
 }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !storeGet("session") && pendingLogin()) checkLogin(); });
 
 // ---------- router ----------
 async function boot() {
   if (TG) { try { TG.ready(); TG.expand(); TG.setHeaderColor("#F4F5F1"); TG.setBackgroundColor("#F4F5F1"); } catch {} }
-  if (!TG && !storeGet("session")) return renderLogin();
+  if (!TG && !storeGet("session")) { renderLogin(); if (pendingLogin()) waitLogin(); return; }
   loading();
   try { state.me = await api("me"); state.today = state.me.today || new Date().toISOString().slice(0, 10); }
   catch (e) {
