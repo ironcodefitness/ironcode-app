@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "20";
+const VERSION = "21";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -206,6 +206,37 @@ async function boot() {
 }
 window.boot = boot;
 window.addEventListener("hashchange", () => { closeSheet(); route(); });
+
+// Pull down from the top of any screen to refresh: loads the newest data and the newest version of the app.
+(function pullToRefresh() {
+  const el = document.createElement("div");
+  el.className = "ptr";
+  el.innerHTML = `<span class="ptr-c">${svg('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>', 20)}</span>`;
+  document.body.appendChild(el);
+  let y0 = null, dy = 0, busy = false;
+  const LIMIT = 80;
+  const canStart = () => window.scrollY <= 0 && !document.querySelector(".overlay") && !document.body.classList.contains("typing");
+  document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; dy = 0; } else y0 = null; }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
+    const d = Math.min(dy * 0.5, LIMIT);
+    el.classList.add("on");
+    el.classList.toggle("ready", d >= LIMIT * 0.8);
+    el.style.transform = `translate(-50%, ${d}px) rotate(${d * 4}deg)`;
+  }, { passive: true });
+  document.addEventListener("touchend", () => {
+    if (y0 === null) return;
+    const go = el.classList.contains("ready");
+    y0 = null;
+    if (!go) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
+    busy = true;
+    el.classList.add("spinning");
+    el.style.transform = `translate(-50%, ${LIMIT * 0.8}px)`;
+    setTimeout(() => window.location.reload(), 250);
+  });
+})();
 // Keep the field being typed in visible above the keyboard.
 document.addEventListener("focusin", (e) => {
   const el = e.target;

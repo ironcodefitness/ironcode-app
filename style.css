@@ -301,3 +301,10 @@ body.typing .screen { padding-bottom: 40vh; }
 html, body { min-height: 100%; background: var(--bg); }
 body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 20; }
 .nav { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+
+/* pull to refresh */
+.ptr { position: fixed; top: calc(env(safe-area-inset-top, 0px) - 44px); left: 50%; transform: translate(-50%, 0); z-index: 30; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.ptr.on { opacity: 1; }
+.ptr-c { width: 40px; height: 40px; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.ptr.ready .ptr-c { color: var(--primary); }
+.ptr.spinning .ptr-c { animation: sp .7s linear infinite; color: var(--primary); }
