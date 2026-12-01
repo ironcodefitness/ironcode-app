@@ -987,8 +987,8 @@ Deno.serve(async (req) => {
       await q(db.from("settings").update({ bot_username: meInfo.result.username }).eq("id", 1));
       const hook = await tg("setWebhook", { url: `${FN_URL}?r=bot`, secret_token: s.webhook_secret, allowed_updates: ["message", "callback_query"] });
       await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Приложение", web_app: { url: s.app_url } } });
-      await tg("setMyDescription", { description: "Iron Code Fitness — клуб, где результат куётся, а не обещается. Расписание, напоминания о тренировках и абонементе — всё здесь. Жми «Старт» 💪" });
-      await tg("setMyShortDescription", { short_description: "Онлайн-фитнес-клуб Эдуарда. Железная дисциплина — железный результат." });
+      await tg("setMyDescription", { description: "Приложение для тренировок: твоё расписание, напоминания, абонемент и сообщения от тренера. Нажми «Старт»." });
+      await tg("setMyShortDescription", { short_description: "Приложение для тренировок: расписание, напоминания, твой абонемент и сообщения от тренера." });
       return json({ ok: true, bot: meInfo.result.username, webhook: hook?.ok ?? false });
     }
     if (req.method !== "POST") return json({ ok: true, app: "ironcode" });
