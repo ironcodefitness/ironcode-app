@@ -403,7 +403,11 @@ async function handleBot(update: any) {
       client = await q(db.from("clients").insert({ tg_id: from.id, tg_username: from.username ?? null, name: fullName, status: "new" }).select("*").single());
     }
     if (!client.form_done) {
-      await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Это приложение Iron Code Fitness.\n\nЧтобы начать, заполните короткую анкету и примите правила тренировок — нажмите кнопку ниже.`, reply_markup: appButton(s, "Заполнить анкету") });
+      const hi = from.first_name ? `Привет, ${from.first_name}!` : "Привет!";
+      const welcome = `${hi} Я Эдуард, твой тренер 👋\n\nДобро пожаловать в Iron Code Fitness. Здесь будет твоё расписание и напоминания о тренировках.\n\nЗаполни анкету, прими правила — и полетели 🚀`;
+      const markup = appButton(s, "Заполнить анкету");
+      const sent = s.welcome_photo ? await tg("sendPhoto", { chat_id: from.id, photo: s.welcome_photo, caption: welcome, reply_markup: markup }) : null;
+      if (!sent?.ok) await tg("sendMessage", { chat_id: from.id, text: welcome, reply_markup: markup });
       return;
     }
     await tg("sendMessage", { chat_id: from.id, text: `Привет, ${from.first_name ?? ""}! Здесь будут приходить напоминания о тренировках и оплате.`, reply_markup: appButton(s) });
@@ -981,9 +985,10 @@ Deno.serve(async (req) => {
       const meInfo = await tg("getMe", {});
       if (!meInfo?.ok) return json({ ok: false, error: "bad token" }, 400);
       await q(db.from("settings").update({ bot_username: meInfo.result.username }).eq("id", 1));
-      const hook = await tg("setWebhook", { url: `${FN_URL}?r=bot`, secret_token: s.webhook_secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+      const hook = await tg("setWebhook", { url: `${FN_URL}?r=bot`, secret_token: s.webhook_secret, allowed_updates: ["message", "callback_query"] });
       await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Приложение", web_app: { url: s.app_url } } });
-      await tg("setMyDescription", { description: "Iron Code Fitness — расписание тренировок, напоминания и оплата. Нажмите «Старт»." });
+      await tg("setMyDescription", { description: "Iron Code Fitness — клуб, где результат куётся, а не обещается. Расписание, напоминания о тренировках и абонементе — всё здесь. Жми «Старт» 💪" });
+      await tg("setMyShortDescription", { short_description: "Онлайн-фитнес-клуб Эдуарда. Железная дисциплина — железный результат." });
       return json({ ok: true, bot: meInfo.result.username, webhook: hook?.ok ?? false });
     }
     if (req.method !== "POST") return json({ ok: true, app: "ironcode" });
