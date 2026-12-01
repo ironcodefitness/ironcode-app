@@ -237,3 +237,61 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.45; resize: ve
 @keyframes sp { to { transform: rotate(360deg); } }
 .pin { background: var(--amber-bg); border: 1px solid var(--amber-line); border-radius: 16px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
 .pin .txt { flex: 1; font-size: 15px; line-height: 1.4; white-space: pre-line; }
+
+/* ---------- compact scale (v12): everything a bit smaller, more fits on the screen ---------- */
+html, body { font-size: 15px; }
+.screen { padding-left: 12px; padding-right: 12px; padding-top: calc(10px + var(--safe-top)); padding-bottom: calc(84px + var(--safe-bottom)); }
+.title { margin: 2px 0 10px; }
+.title h1 { font-size: 26px; }
+.title .sub { font-size: 14px; }
+.card { padding: 12px; border-radius: 16px; }
+.card + .card, .stack > * + * { margin-top: 8px; }
+.sec { margin: 18px 2px 8px; }
+.sec h2 { font-size: 18px; }
+.row { padding: 10px 12px; gap: 10px; }
+.row .t { font-size: 15px; } .row .s { font-size: 13px; }
+.btn { height: 44px; border-radius: 12px; font-size: 15px; }
+.btn.sm { height: 34px; font-size: 13px; border-radius: 10px; }
+.icon { width: 34px; height: 34px; border-radius: 10px; }
+.chip { height: 34px; padding: 0 12px; font-size: 14px; }
+.seg button { height: 36px; font-size: 14px; padding: 0 12px; }
+.avatar { width: 38px; height: 38px; font-size: 13px; }
+.avatar.big { width: 54px; height: 54px; font-size: 19px; border-radius: 16px; }
+.stat { padding: 12px; border-radius: 16px; } .stat b { font-size: 26px; } .stat span { font-size: 12px; }
+.nav a, .nav button { font-size: 10px; padding: 4px 0; }
+.nav svg { width: 20px; height: 20px; }
+.day { height: 54px; border-radius: 14px; font-size: 12px; } .day b { font-size: 16px; }
+.free { padding: 11px 14px; font-size: 14px; border-radius: 14px; }
+.slot .sh { font-size: 16px; padding: 10px 12px 2px; }
+.pers { padding: 8px 12px; } .pers .n { font-size: 15px; }
+.input, select.input, textarea.input { height: 44px; padding: 10px 12px; line-height: 22px; font-size: 16px; border-radius: 12px; }
+textarea.input { height: auto; }
+.search { height: 42px; border-radius: 12px; }
+.field { margin-top: 10px; } .field > span { font-size: 13px; }
+.tabs { margin: 14px 0 10px; } .tabs button { height: 36px; font-size: 13px; }
+.status3 .sbtn { padding: 9px 4px; font-size: 13px; border-radius: 14px; }
+.kv b { font-size: 22px; }
+/* weights editor */
+.who { padding: 10px 14px; font-size: 16px; border-radius: 14px; margin: 8px 0; }
+.daychip { height: 34px; min-width: 50px; font-size: 14px; }
+.ex { padding: 10px 12px 12px; border-radius: 16px; }
+.ex + .ex { margin-top: 8px; }
+.ex-name { font-size: 16px; padding: 4px 2px; }
+.ex-h .mv button { height: 17px; }
+.set { grid-template-columns: 26px 1fr 12px 1fr 38px; gap: 6px; margin-top: 6px; }
+.set .no { font-size: 13px; }
+.set input { height: 38px; font-size: 16px; border-radius: 11px; }
+.feel { width: 38px; height: 38px; font-size: 14px; }
+.hint { margin-top: 8px; padding: 8px 10px; font-size: 13px; border-radius: 11px; }
+.ex-f { margin-top: 8px; } .ex-f .lbl { font-size: 13px; }
+.stepper { gap: 8px; } .stepper button { width: 32px; height: 32px; font-size: 18px; } .stepper b { font-size: 17px; }
+.mini-select { height: 32px; font-size: 14px; border-radius: 10px; }
+.newex input { height: 44px; font-size: 16px; border-radius: 12px; }
+.newex button { width: 48px; height: 44px; border-radius: 12px; font-size: 22px; }
+.ptabs button { height: 48px; font-size: 14px; border-radius: 14px; }
+.hero { padding: 16px; border-radius: 20px; gap: 12px; } .hero .big { font-size: 34px; }
+.sheet { padding: 14px 12px calc(16px + var(--safe-bottom)); } .sheet h2 { font-size: 19px; }
+.tile { height: 54px; font-size: 15px; border-radius: 14px; }
+/* while typing: hide the bottom menu so it does not cover the field */
+body.typing .nav { display: none; }
+body.typing .screen { padding-bottom: 40vh; }

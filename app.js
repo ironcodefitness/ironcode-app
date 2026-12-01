@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "11";
+const VERSION = "12";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DOW_LONG = ["", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
@@ -181,6 +181,19 @@ async function boot() {
 }
 window.boot = boot;
 window.addEventListener("hashchange", () => { closeSheet(); route(); });
+// Keep the field being typed in visible above the keyboard.
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!el.matches || !el.matches("input, textarea, select")) return;
+  document.body.classList.add("typing");
+  const show = () => { try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { el.scrollIntoView(); } };
+  setTimeout(show, 300); setTimeout(show, 700);
+});
+document.addEventListener("focusout", () => setTimeout(() => {
+  const a = document.activeElement;
+  if (!a || !a.matches || !a.matches("input, textarea, select")) document.body.classList.remove("typing");
+}, 100));
+if (TG) { try { TG.onEvent("viewportChanged", () => { const a = document.activeElement; if (a && a.matches && a.matches("input, textarea")) a.scrollIntoView({ block: "center" }); }); } catch {} }
 
 function route() {
   if (!state.me) return boot();
