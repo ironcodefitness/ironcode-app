@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "27";
+const VERSION = "28";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -796,8 +796,11 @@ function mountEditor(el, person, dayHint) {
     E.day = dayHint && days.includes(dayHint) && (!E.program || cnt(dayHint)) ? dayHint : (days.find((d) => cnt(d)) || (dayHint && days.includes(dayHint) ? dayHint : days[0]));
     draw();
   };
-  const save = () => { clearTimeout(E.timer); E.timer = setTimeout(() => { E.timer = null; api("program_save", { id: E.program.id, exercises: E.program.exercises }).catch((e) => toast("Не сохранилось: " + e.message)); }, 600); };
-  E.flush = async () => { if (E.timer && E.program) { clearTimeout(E.timer); E.timer = null; await api("program_save", { id: E.program.id, exercises: E.program.exercises }); } };
+  // Saves run one after another: two overlapping saves of one program used to clash on the server.
+  E.queue = Promise.resolve();
+  const send = () => { const prog = E.program; return (E.queue = E.queue.catch(() => {}).then(() => api("program_save", { id: prog.id, exercises: prog.exercises }))); };
+  const save = () => { clearTimeout(E.timer); E.timer = setTimeout(() => { E.timer = null; send().catch((e) => toast("Не сохранилось: " + e.message)); }, 600); };
+  E.flush = async () => { if (E.timer && E.program) { clearTimeout(E.timer); E.timer = null; await send(); } else await E.queue.catch(() => {}); };
   const exHtml = (x, i, exs) => {
     const pos = exs.findIndex((e) => e.i === i);
     const feels = x.sets.map((s) => s.feel).filter(Boolean);
