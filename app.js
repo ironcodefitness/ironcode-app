@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "32";
+const VERSION = "33";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -464,6 +464,7 @@ async function clientCard(id, tab) {
         ${c.tg_username ? `<div class="muted">@${esc(c.tg_username)}</div>` : ""}<div class="muted" style="font-size:14px">${c.linked ? lastSeen(d.last_seen_at) : "не подключён к боту"}</div>
         <span class="badge ${ps.state === "expired" ? "bad" : ps.state === "soon" ? "warn" : ps.state === "none" ? "grey" : "ok"}" style="display:inline-block;margin-top:8px">Абонемент: ${esc(untilText)}</span></div></div>
     <div class="btns" style="margin-top:14px">${!c.linked && d.invite_link ? `<button class="btn soft sm" id="inv">${I.link} Ссылка для клиента</button>` : ""}
+      ${chatLink(d.tg_username || c.tg_username, d.tg_id) ? `<a class="btn soft sm" href="${chatLink(d.tg_username || c.tg_username, d.tg_id)}" data-chat>${I.chat} Написать</a>` : ""}
       <a class="btn soft sm" href="#/preview/${c.id}">${I.eye} Превью</a></div></div>`;
   const status = `<div class="card" style="margin-top:10px"><b style="font-size:17px">Статус клиента</b>
     <div class="muted" style="font-size:14px;line-height:1.4;margin-top:4px">Болеет или уехал — его тренировки убираются из расписания. Когда вернётся, нажмите ещё раз.</div>
@@ -547,6 +548,17 @@ function payBlock(c, d) {
       <button class="btn dark sm" id="paymonth">Оплатил</button></div>
     ${months.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:8px">${months.map((p) => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0"><span class="green">${I.check}</span><span style="flex:1">${monthTitle(p.period)}</span><b>${p.amount} €</b><button class="icon" style="width:32px;height:32px" data-unpay="${p.id}" aria-label="Отменить оплату">${I.x}</button></div>`).join("")}</div>` : ""}</div>`;
 }
+// Link to a private chat with the client in Telegram.
+function chatLink(username, tgId) { return username ? `https://t.me/${username}` : tgId ? `tg://user?id=${tgId}` : ""; }
+function openChat(url) {
+  try { if (TG && url.startsWith("https://t.me/") && TG.openTelegramLink) return TG.openTelegramLink(url); } catch {}
+  window.location.href = url;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[data-chat]");
+  if (!a) return;
+  e.preventDefault(); openChat(a.getAttribute("href"));
+});
 function bindPayBlock(c, d, reload) {
   const pm = document.getElementById("paymonth"); if (pm) pm.onclick = () => payBlockSheet(c, d, reload);
   const pp = document.getElementById("paypack"); if (pp) pp.onclick = async () => { if (await run(() => api("pay", { client_id: c.id }), "Пакет оплачен")) reload(); };
@@ -1151,8 +1163,7 @@ async function clientHome() {
   if (!d) return;
   state.today = d.today;
   $app.innerHTML = `<div class="screen no-nav">${clientHomeHtml(d, false)}</div>`;
-  const chat = $app.querySelector("[data-chat]");
-  if (chat) chat.onclick = (e) => { e.preventDefault(); try { if (TG && TG.openTelegramLink) return TG.openTelegramLink(TRAINER_CHAT); } catch {} window.location.href = TRAINER_CHAT; };
+
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     const r = await run(() => api("attend", { pid: Number(b.dataset.pid), value: b.dataset.att }));

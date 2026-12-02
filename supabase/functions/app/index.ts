@@ -391,6 +391,10 @@ async function handleBot(update: any) {
       return;
     }
     let client = await q(db.from("clients").select("*").eq("tg_id", from.id).maybeSingle());
+    if (client && (client.tg_username ?? null) !== (from.username ?? null)) { // the client changed the @username in Telegram
+      await db.from("clients").update({ tg_username: from.username ?? null }).eq("id", client.id);
+      client.tg_username = from.username ?? null;
+    }
     if (!client && arg.startsWith("inv_")) {
       const [idStr, inv] = arg.slice(4).split("_");
       const invited = await q(db.from("clients").select("*").eq("id", Number(idStr)).eq("invite", inv ?? "").is("tg_id", null).maybeSingle());
@@ -739,7 +743,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         pay_state: payState(c, (await paidUntilMap([c.id])).get(c.id), today),
         paid_until: (await paidUntilMap([c.id])).get(c.id) ?? null,
         history: (await clientTrainings(c.id, addDays(today, -60), addDays(today, -1), ["done", "missed"])).reverse().slice(0, 12),
-        note_pin: c.note_pin, note_pin_at: c.note_pin_at, away_reason: c.away_reason, last_seen_at: c.last_seen_at, bot_link: s.bot_username ? `https://t.me/${s.bot_username}` : null,
+        tg_id: c.tg_id, tg_username: c.tg_username, note_pin: c.note_pin, note_pin_at: c.note_pin_at, away_reason: c.away_reason, last_seen_at: c.last_seen_at, bot_link: s.bot_username ? `https://t.me/${s.bot_username}` : null,
         form: { done: c.form_done, phone: c.phone, age: c.age, height_weight: c.height_weight, goal: c.goal, experience: c.experience, health: c.health, meds: c.meds, nutrition_interest: c.nutrition_interest, rules_accepted_at: c.rules_accepted_at },
       };
     }
