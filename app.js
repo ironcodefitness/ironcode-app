@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "30";
+const VERSION = "31";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -29,7 +29,12 @@ async function api(action, data = {}) {
   const sess = storeGet("session");
   if (sess) headers["x-session"] = sess;
   if (TG) headers["x-init-data"] = TG.initData;
-  const res = await fetch(API, { method: "POST", headers, body: JSON.stringify({ action, ...data }) });
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+  let res;
+  try { res = await fetch(API, { method: "POST", headers, body: JSON.stringify({ action, ...data }), signal: ctrl ? ctrl.signal : undefined }); }
+  catch (e) { throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."); }
+  finally { if (timer) clearTimeout(timer); }
   const json = await res.json().catch(() => ({}));
   if (json.session) storeSet("session", json.session);
   if (res.status === 401) { storeSet("session", null); const e = new Error(json.error || "Нужно войти"); e.auth = true; throw e; }
@@ -1139,8 +1144,28 @@ async function rulesScreen() {
 }
 
 // ---------- client onboarding: questionnaire + rules ----------
-const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null };
+const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null, accepted: false, sending: false, loaded: false };
+function obSave() { storeSet("obDraft", JSON.stringify({ step: ob.step, f: ob.f, accepted: ob.accepted })); }
+function obLoad() {
+  if (ob.loaded) return;
+  ob.loaded = true;
+  try { const d = JSON.parse(storeGet("obDraft") || "null"); if (d && d.f) { Object.assign(ob.f, d.f); ob.step = d.step === 2 ? 2 : 1; ob.accepted = !!d.accepted; } } catch {}
+}
+// When the client comes back to the app (it was minimised), check whether the questionnaire already went through.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !state.me || state.me.role !== "client" || state.me.form_done) return;
+  const me = await api("me").catch(() => null);
+  if (me && me.form_done) obFinished();
+});
+function obFinished() {
+  storeSet("obDraft", null);
+  state.me.form_done = true;
+  ob.sending = false;
+  if (location.hash !== "#/home") location.hash = "#/home";
+  clientHome();
+}
 function onboardingScreen() {
+  obLoad();
   if (ob.step === 2) return obRules();
   const f = ob.f;
   const goals = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"], exps = ["Новичок", "Продвинутый", "Опытный"];
@@ -1157,11 +1182,11 @@ function onboardingScreen() {
     <div class="field"><span>Принимаете ли лекарства или препараты (гормональные, антидепрессанты и другие)?</span><div class="seg full"><button class="${f.meds_yes ? "" : "on"}" data-meds="0">Нет</button><button class="${f.meds_yes ? "on" : ""}" data-meds="1">Да</button></div>${f.meds_yes ? `<textarea class="input" data-k="meds" rows="2" placeholder="Какие именно?">${esc(f.meds)}</textarea>` : ""}</div>
     <div class="field"><span>Интересует ведение по питанию?</span><div class="seg full"><button class="${f.nutrition ? "" : "on"}" data-nut="0">Нет</button><button class="${f.nutrition ? "on" : ""}" data-nut="1">Да</button></div></div></div>
     <button class="btn block" style="margin-top:16px" id="next">Далее — правила</button><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div></div>`;
-  $app.querySelectorAll("[data-k]").forEach((i) => i.oninput = () => { f[i.dataset.k] = i.value; });
-  $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { f.goal = b.dataset.goal; onboardingScreen(); });
-  $app.querySelectorAll("[data-exp]").forEach((b) => b.onclick = () => { f.experience = b.dataset.exp; onboardingScreen(); });
-  $app.querySelectorAll("[data-meds]").forEach((b) => b.onclick = () => { f.meds_yes = b.dataset.meds === "1"; onboardingScreen(); });
-  $app.querySelectorAll("[data-nut]").forEach((b) => b.onclick = () => { f.nutrition = b.dataset.nut === "1"; onboardingScreen(); });
+  $app.querySelectorAll("[data-k]").forEach((i) => i.oninput = () => { f[i.dataset.k] = i.value; obSave(); });
+  $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { f.goal = b.dataset.goal; obSave(); onboardingScreen(); });
+  $app.querySelectorAll("[data-exp]").forEach((b) => b.onclick = () => { f.experience = b.dataset.exp; obSave(); onboardingScreen(); });
+  $app.querySelectorAll("[data-meds]").forEach((b) => b.onclick = () => { f.meds_yes = b.dataset.meds === "1"; obSave(); onboardingScreen(); });
+  $app.querySelectorAll("[data-nut]").forEach((b) => b.onclick = () => { f.nutrition = b.dataset.nut === "1"; obSave(); onboardingScreen(); });
   document.getElementById("next").onclick = () => {
     const m = [];
     const nm = f.name.trim().replace(/\s+/g, " ");
@@ -1170,22 +1195,36 @@ function onboardingScreen() {
     else if (nm.split(" ").length < 2) return toast("Напишите и имя, и фамилию"); if (!f.phone.trim()) m.push("телефон"); if (!f.age.trim()) m.push("возраст");
     if (!f.goal.trim() || f.goal === "Другое") m.push("цель"); if (!f.experience) m.push("опыт"); if (f.meds_yes && !f.meds.trim()) m.push("какие препараты");
     if (m.length) return toast("Заполните: " + m.join(", "));
-    ob.step = 2; scrollToTop(); obRules();
+    ob.step = 2; obSave(); scrollToTop(); obRules();
   };
 }
 async function obRules() {
   if (ob.rules === null) { loading(); const r = await run(() => api("rules")); if (!r) return; ob.rules = r.rules; }
-  let ok = false;
-  $app.innerHTML = `<div class="screen no-nav"><div class="topbar"><button class="back" id="back" aria-label="Назад к анкете">${I.back}</button></div>${title("Правила", "Шаг 2 из 2")}
+  let ok = ob.accepted;
+  $app.innerHTML = `<div class="screen no-nav"><div class="topbar"><button class="back" id="back" aria-label="Назад к анкете">${I.back}</button><span class="muted" style="font-size:14px">Назад к анкете</span></div>${title("Правила", "Шаг 2 из 2")}
     <div class="card" style="font-size:15px;line-height:1.55;white-space:pre-line">${esc(ob.rules)}</div>
-    <div class="card" style="margin-top:12px"><button class="switch-row" id="acc" role="checkbox" aria-checked="false"><span class="grow"><b>Я прочитал и принимаю правила</b></span><span class="switch" id="accsw"></span></button></div>
-    <button class="btn block" style="margin-top:14px" id="done" disabled>Готово</button></div>`;
-  document.getElementById("back").onclick = () => { ob.step = 1; onboardingScreen(); };
-  document.getElementById("acc").onclick = () => { ok = !ok; document.getElementById("accsw").classList.toggle("on", ok); document.getElementById("acc").setAttribute("aria-checked", String(ok)); document.getElementById("done").disabled = !ok; };
+    <div class="card" style="margin-top:12px"><button class="switch-row" id="acc" role="checkbox" aria-checked="${ok}"><span class="grow"><b>Я прочитал и принимаю правила</b></span><span class="switch ${ok ? "on" : ""}" id="accsw"></span></button></div>
+    <button class="btn block" style="margin-top:14px" id="done" ${ok && !ob.sending ? "" : "disabled"}>${ob.sending ? "Отправляем…" : "Готово"}</button></div>`;
+  document.getElementById("back").onclick = () => { if (ob.sending) return; ob.step = 1; obSave(); scrollToTop(); onboardingScreen(); };
+  document.getElementById("acc").onclick = () => { if (ob.sending) return; ok = !ok; ob.accepted = ok; obSave(); document.getElementById("accsw").classList.toggle("on", ok); document.getElementById("acc").setAttribute("aria-checked", String(ok)); document.getElementById("done").disabled = !ok; };
   document.getElementById("done").onclick = async () => {
-    const btn = document.getElementById("done"); btn.disabled = true;
-    if (await run(() => api("onboard", { form: { ...ob.f, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") }, accept: true }), "Готово! Тренер получил анкету")) { state.me.form_done = true; state.me.name = ob.f.name.trim(); location.hash = "#/home"; route(); }
-    else btn.disabled = false;
+    if (ob.sending) return;
+    ob.sending = true;
+    const btn = document.getElementById("done"); btn.disabled = true; btn.textContent = "Отправляем…";
+    const form = { ...ob.f, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") };
+    try {
+      await api("onboard", { form, accept: true });
+      state.me.name = form.name;
+      toast("Готово! Анкета отправлена тренеру");
+      obFinished();
+    } catch (e) {
+      // The answer may have been lost on the way back (e.g. the app was minimised): check before asking to retry.
+      const me = await api("me").catch(() => null);
+      if (me && me.form_done) { state.me.name = form.name; toast("Готово! Анкета отправлена тренеру"); obFinished(); return; }
+      ob.sending = false;
+      const b2 = document.getElementById("done"); if (b2) { b2.disabled = false; b2.textContent = "Готово"; }
+      toast(e.message || "Не получилось отправить. Нажмите «Готово» ещё раз.");
+    }
   };
 }
 

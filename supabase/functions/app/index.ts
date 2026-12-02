@@ -493,6 +493,7 @@ async function clientAction(action: string, b: any, s: any, me: any, tgId: numbe
       nutrition_interest: !!f.nutrition, form_done: true, rules_accepted_at: new Date().toISOString(),
     };
     await q(db.from("clients").update(patch).eq("id", me.id));
+    if (me.form_done) return { ok: true }; // already registered: no second notification
     const lines = [
       `Новый клиент: ${name}${me.tg_username ? " (@" + me.tg_username + ")" : ""}`,
       `Телефон: ${patch.phone}`, `Возраст: ${patch.age}`, patch.height_weight ? `Рост и вес: ${patch.height_weight}` : "",
