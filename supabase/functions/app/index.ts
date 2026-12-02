@@ -355,7 +355,14 @@ async function handleBot(update: any) {
       await tg("answerCallbackQuery", { callback_query_id: cq.id, text: res.message });
       if (res.ok && cq.message) {
         await tg("editMessageReplyMarkup", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
-        await tg("sendMessage", { chat_id: cq.message.chat.id, text: res.message });
+        await tg("sendMessage", { chat_id: cq.message.chat.id, text: res.message, ...(val === "no" ? { reply_markup: changedMindButton(Number(pidStr)) } : {}) });
+      }
+    } else if (kind === "chg") {
+      const res = await changedMind(cq.from.id, Number(pidStr));
+      await tg("answerCallbackQuery", { callback_query_id: cq.id });
+      if (cq.message) {
+        if (res.ok) await tg("editMessageReplyMarkup", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+        await tg("sendMessage", { chat_id: cq.message.chat.id, text: res.message, ...(res.ok ? { reply_markup: { inline_keyboard: [[{ text: "Написать тренеру", url: TRAINER_CHAT }]] } } : {}) });
       }
     } else {
       await tg("answerCallbackQuery", { callback_query_id: cq.id });
@@ -418,6 +425,25 @@ async function handleBot(update: any) {
     return;
   }
   await tg("sendMessage", { chat_id: from.id, text: "Откройте приложение кнопкой ниже.", reply_markup: appButton(s) });
+}
+
+const TRAINER_CHAT = "https://t.me/eduardvlc";
+function changedMindButton(pid: number) {
+  return { inline_keyboard: [[{ text: "Передумал", callback_data: `chg:${pid}` }]] };
+}
+// The client pressed «Не приду» and then changed their mind. The training is NOT restored automatically:
+// the trainer may already have used that time, so the client must contact the trainer personally.
+async function changedMind(tgId: number, pid: number) {
+  const p = await q(db.from("participations").select("id, status, attendance, client_id, trainings!inner(day, time), clients!inner(*)").eq("id", pid).maybeSingle());
+  if (!p || p.clients.tg_id !== tgId) return { ok: false, message: "Тренировка не найдена" };
+  const now = madridNow();
+  const past = p.trainings.day < now.date || (p.trainings.day === now.date && p.trainings.time <= now.time);
+  if (past || !["planned", "cancelled"].includes(p.status)) return { ok: false, message: "Эта тренировка уже прошла или отменена" };
+  const when = `${humanDay(p.trainings.day)}, ${p.trainings.time}`;
+  if (await once(`chg:${pid}`)) {
+    await sendToTrainer(`${p.clients.name} передумал(а) и хочет прийти: ${when}. Если время свободно — нажмите «Вернуть» в расписании.`, { reply_markup: appButton(await getSettings(), "Открыть расписание") });
+  }
+  return { ok: true, message: "Тренировка пока остаётся отменённой. Обязательно напиши тренеру лично — он мог уже занять это время." };
 }
 
 async function setAttendance(tgId: number, pid: number, value: "yes" | "no") {
@@ -512,6 +538,11 @@ async function clientAction(action: string, b: any, s: any, me: any, tgId: numbe
   }
   if (!me.form_done) fail(403, "Сначала заполните анкету");
   if (action === "home") return await buildHome(me, s);
+  if (action === "changed_mind") {
+    const r = await changedMind(tgId, Number(b.pid));
+    if (!r.ok) fail(400, r.message);
+    return { ok: true, message: r.message };
+  }
   if (action === "attend") {
     const r = await setAttendance(tgId, Number(b.pid), b.value === "no" ? "no" : "yes");
     if (!r.ok) fail(400, r.message);

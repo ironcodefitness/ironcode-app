@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "33";
+const VERSION = "34";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1136,7 +1136,7 @@ function clientHomeHtml(d, preview) {
   if (d.client.status === "new") hero = `<div class="card"><b>Добро пожаловать!</b><div class="muted" style="margin-top:6px;line-height:1.5">Тренер скоро добавит ваше расписание. Напоминания будут приходить сюда и в Telegram.</div></div>`;
   else if (P.tariff === "online") hero = `<div class="card"><b>Онлайн-ведение</b><div class="muted" style="margin-top:6px;line-height:1.5">Отправляйте видеоотчёты тренеру в личные сообщения.</div></div>`;
   else if (!n) hero = `<div class="card"><b>Ближайших тренировок нет</b><div class="muted" style="margin-top:6px">${d.client.away ? "Вы отмечены как отсутствующий." : "Тренер добавит их в расписание."}</div></div>`;
-  else if (n.attendance === "no") hero = `<div class="card"><div class="label">Вы отметили: не приду</div><b style="font-size:18px">${esc(shortDay(n.day))} · ${n.time}</b><div class="muted" style="margin:6px 0 12px">Тренер получил уведомление.</div><button class="btn line block" data-att="yes" data-pid="${n.id}">Всё-таки приду</button></div>`;
+  else if (n.attendance === "no") hero = `<div class="card"><div class="label">Вы отметили: не приду</div><b style="font-size:18px">${esc(shortDay(n.day))} · ${n.time}</b><div class="muted" style="margin:6px 0 12px">Тренер получил уведомление.</div>${preview ? "" : `<button class="btn line block" data-chg="${n.id}">Передумал</button>`}</div>`;
   else hero = `<section class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cap">Следующая тренировка</span><span class="badge" style="background:var(--lime);color:#121411">${esc(rel(n.day))}</span></div>
       <div><div class="big">${n.time}</div><div style="font-weight:600;margin-top:6px;color:#D7DBD2">${esc(humanDay(n.day))}</div></div>
       <button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button></section>`;
@@ -1164,6 +1164,15 @@ async function clientHome() {
   state.today = d.today;
   $app.innerHTML = `<div class="screen no-nav">${clientHomeHtml(d, false)}</div>`;
 
+  $app.querySelectorAll("[data-chg]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    const r = await run(() => api("changed_mind", { pid: Number(b.dataset.chg) }));
+    b.disabled = false;
+    if (!r) return;
+    const sh = openSheet(`<h2 style="font-size:20px;line-height:1.35">${esc(r.message)}</h2>
+      <a class="btn block" style="margin-top:18px" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a>`);
+    sh.querySelector("[data-chat]").addEventListener("click", () => setTimeout(closeSheet, 0));
+  });
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     const r = await run(() => api("attend", { pid: Number(b.dataset.pid), value: b.dataset.att }));
