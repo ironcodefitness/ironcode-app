@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "29";
+const VERSION = "30";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -670,11 +670,11 @@ async function personMenu(pid) {
     <a class="btn soft block" href="#/client/${p.client_id}">${I.user} Карточка клиента</a>
     <a class="btn soft block" href="#/move/${pid}">Перенести</a>
     ${p.status === "missed" ? '<button class="btn soft block" data-a="unmiss">Отменить «не пришёл»</button>' : '<button class="btn soft block" data-a="miss">Не пришёл</button>'}
-    <button class="btn danger block" data-a="del">Удалить тренировку</button></div>`);
+    <button class="btn danger block" data-a="del">Отменить тренировку</button></div>`);
   sh.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeSheet));
   const m = sh.querySelector('[data-a="miss"],[data-a="unmiss"]');
   m.onclick = async () => { closeSheet(); if (await run(() => api("mark_missed", { pid, undo: m.dataset.a === "unmiss" }), "Сохранено")) { sched.data = null; scheduleScreen(); } };
-  sh.querySelector('[data-a="del"]').onclick = async () => { closeSheet(); if (await confirmSheet(`Удалить тренировку ${p.name}? Клиент получит уведомление.`, "Удалить") && await run(() => api("remove", { pid }), "Удалено")) { sched.data = null; scheduleScreen(); } };
+  sh.querySelector('[data-a="del"]').onclick = async () => { closeSheet(); if (await confirmSheet(`Отменить тренировку: ${p.name}, ${shortDay(t.day)} в ${t.time}? Клиент получит уведомление.`, "Отменить") && await run(() => api("remove", { pid }), "Тренировка отменена")) { sched.data = null; scheduleScreen(); } };
 }
 function slotActionSheet(day, time) {
   const sh = openSheet(`${sheetHead(`${shortDay(day)}, ${time}`)}<div class="stack"><button class="btn block" data-a="client">Записать клиента</button><button class="btn line block" data-a="newbie" style="color:var(--amber-text)">Новичок (пробная)</button></div>`);

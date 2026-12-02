@@ -142,7 +142,7 @@ async function sendToTrainer(text: string, extra: Record<string, unknown> = {}) 
   if (s.trainer_tg_id) await tg("sendMessage", { chat_id: s.trainer_tg_id, text, ...extra });
 }
 function attendButtons(pid: number) {
-  return { inline_keyboard: [[{ text: "Приду", callback_data: `att:${pid}:yes` }, { text: "Не приду", callback_data: `att:${pid}:no` }]] };
+  return { inline_keyboard: [[{ text: "Не приду", callback_data: `att:${pid}:no` }]] };
 }
 
 // ---------- auth ----------
@@ -298,8 +298,8 @@ async function runCron() {
       if (p.attendance === "no" || !p.clients.tg_id) continue;
       if (!(await once(`morn:${p.id}`))) continue;
       const pay = await paymentNote(p.clients, today, p.trainings.time, s.prices);
-      const text = `Сегодня тренировка в ${p.trainings.time}. Не пропусти!` + (pay ? `\n\n${pay}` : "");
-      await sendToClient(p.clients, text, pay ? "payment" : "training", p.attendance ? {} : { reply_markup: attendButtons(p.id) });
+      const text = `Сегодня тренировка в ${p.trainings.time}.\nЕсли не сможешь прийти — нажми «Не приду». Если придёшь — ничего нажимать не нужно.` + (pay ? `\n\n${pay}` : "");
+      await sendToClient(p.clients, text, pay ? "payment" : "training", { reply_markup: attendButtons(p.id) });
     }
   }
   // Evening: "tomorrow" reminders to clients.
@@ -307,7 +307,7 @@ async function runCron() {
     for (const p of await listFor(tomorrow) as any[]) {
       if (p.attendance === "no" || !p.clients.tg_id) continue;
       if (!(await once(`eve:${p.id}`))) continue;
-      await sendToClient(p.clients, `Завтра тренировка: ${humanDay(tomorrow)} в ${p.trainings.time}. Придёшь?`, "training",
+      await sendToClient(p.clients, `Завтра тренировка: ${humanDay(tomorrow)} в ${p.trainings.time}.\nЕсли не сможешь прийти — нажми «Не приду». Если придёшь — ничего нажимать не нужно.`, "training",
         { reply_markup: attendButtons(p.id) });
     }
   }
