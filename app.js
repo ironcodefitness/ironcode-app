@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "34";
+const VERSION = "35";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1195,12 +1195,13 @@ async function rulesScreen() {
 }
 
 // ---------- client onboarding: questionnaire + rules ----------
-const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goal: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null, accepted: false, sending: false, loaded: false };
+const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goals: [], goal_other: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null, accepted: false, sending: false, loaded: false };
+const GOALS = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"];
 function obSave() { storeSet("obDraft", JSON.stringify({ step: ob.step, f: ob.f, accepted: ob.accepted })); }
 function obLoad() {
   if (ob.loaded) return;
   ob.loaded = true;
-  try { const d = JSON.parse(storeGet("obDraft") || "null"); if (d && d.f) { Object.assign(ob.f, d.f); ob.step = d.step === 2 ? 2 : 1; ob.accepted = !!d.accepted; } } catch {}
+  try { const d = JSON.parse(storeGet("obDraft") || "null"); if (d && d.f) { Object.assign(ob.f, d.f); if (typeof d.f.goal === "string" && !Array.isArray(d.f.goals)) { ob.f.goals = d.f.goal ? [GOALS.includes(d.f.goal) ? d.f.goal : "Другое"] : []; if (d.f.goal && !GOALS.includes(d.f.goal)) ob.f.goal_other = d.f.goal === "Другое" ? "" : d.f.goal; } delete ob.f.goal; ob.step = d.step === 2 ? 2 : 1; ob.accepted = !!d.accepted; } } catch {}
 }
 // When the client comes back to the app (it was minimised), check whether the questionnaire already went through.
 document.addEventListener("visibilitychange", async () => {
@@ -1219,22 +1220,23 @@ function onboardingScreen() {
   obLoad();
   if (ob.step === 2) return obRules();
   const f = ob.f;
-  const goals = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"], exps = ["Новичок", "Продвинутый", "Опытный"];
-  const other = f.goal && !goals.slice(0, 4).includes(f.goal);
+  const exps = ["Новичок", "Продвинутый", "Опытный"];
+  if (!Array.isArray(f.goals)) f.goals = [];
+  const other = f.goals.includes("Другое");
   $app.innerHTML = `<div class="screen no-nav"><div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
     ${title("Анкета", "Шаг 1 из 2 · ответы увидит только тренер")}
     <div class="card">
     <label class="field" style="margin-top:0"><span>Имя и фамилия (по-русски) *</span><input class="input" data-k="name" value="${esc(f.name)}" placeholder="Например: Иван Петров" autocomplete="off"></label>
     <label class="field"><span>Телефон *</span><input class="input" data-k="phone" value="${esc(f.phone)}" inputmode="tel" autocomplete="tel" placeholder="+34 …"></label>
     <div class="grid3"><label class="field"><span>Возраст *</span><input class="input" data-k="age" value="${esc(f.age)}" inputmode="numeric" placeholder="лет"></label><label class="field"><span>Рост</span><input class="input" data-k="height" value="${esc(f.height)}" inputmode="numeric" placeholder="см"></label><label class="field"><span>Вес</span><input class="input" data-k="weight" value="${esc(f.weight)}" inputmode="decimal" placeholder="кг"></label></div>
-    <div class="field"><span>Цель *</span><div class="chips wrap">${goals.map((g) => `<button class="chip ${(g === "Другое" ? other : f.goal === g) ? "on" : ""}" data-goal="${g}">${g}</button>`).join("")}</div>${other ? `<input class="input" data-k="goal" value="${esc(f.goal === "Другое" ? "" : f.goal)}" placeholder="Напишите свою цель">` : ""}</div>
+    <div class="field"><span>Цель * (можно выбрать несколько)</span><div class="chips wrap">${GOALS.map((g) => `<button class="chip ${f.goals.includes(g) ? "on" : ""}" data-goal="${g}">${g}</button>`).join("")}</div>${other ? `<input class="input" data-k="goal_other" value="${esc(f.goal_other)}" placeholder="Напишите свою цель">` : ""}</div>
     <div class="field"><span>Опыт тренировок *</span><div class="chips wrap">${exps.map((e) => `<button class="chip ${f.experience === e ? "on" : ""}" data-exp="${e}">${e}</button>`).join("")}</div></div>
     <label class="field"><span>Травмы, боли, болезни, ограничения</span><textarea class="input" data-k="health" rows="3" placeholder="Если нет — оставьте пустым">${esc(f.health)}</textarea></label>
     <div class="field"><span>Принимаете ли лекарства или препараты (гормональные, антидепрессанты и другие)?</span><div class="seg full"><button class="${f.meds_yes ? "" : "on"}" data-meds="0">Нет</button><button class="${f.meds_yes ? "on" : ""}" data-meds="1">Да</button></div>${f.meds_yes ? `<textarea class="input" data-k="meds" rows="2" placeholder="Какие именно?">${esc(f.meds)}</textarea>` : ""}</div>
     <div class="field"><span>Интересует ведение по питанию?</span><div class="seg full"><button class="${f.nutrition ? "" : "on"}" data-nut="0">Нет</button><button class="${f.nutrition ? "on" : ""}" data-nut="1">Да</button></div></div></div>
     <button class="btn block" style="margin-top:16px" id="next">Далее — правила</button><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div></div>`;
   $app.querySelectorAll("[data-k]").forEach((i) => i.oninput = () => { f[i.dataset.k] = i.value; obSave(); });
-  $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { f.goal = b.dataset.goal; obSave(); onboardingScreen(); });
+  $app.querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => { const g = b.dataset.goal; f.goals = f.goals.includes(g) ? f.goals.filter((x) => x !== g) : [...f.goals, g]; obSave(); const y = pageScrollY(); onboardingScreen(); if (STANDALONE) $app.scrollTop = y; else window.scrollTo(0, y); });
   $app.querySelectorAll("[data-exp]").forEach((b) => b.onclick = () => { f.experience = b.dataset.exp; obSave(); onboardingScreen(); });
   $app.querySelectorAll("[data-meds]").forEach((b) => b.onclick = () => { f.meds_yes = b.dataset.meds === "1"; obSave(); onboardingScreen(); });
   $app.querySelectorAll("[data-nut]").forEach((b) => b.onclick = () => { f.nutrition = b.dataset.nut === "1"; obSave(); onboardingScreen(); });
@@ -1244,7 +1246,7 @@ function onboardingScreen() {
     if (!nm) m.push("имя и фамилию");
     else if (!/^[А-Яа-яЁё][А-Яа-яЁё\- ]*$/.test(nm)) return toast("Напишите имя и фамилию русскими буквами");
     else if (nm.split(" ").length < 2) return toast("Напишите и имя, и фамилию"); if (!f.phone.trim()) m.push("телефон"); if (!f.age.trim()) m.push("возраст");
-    if (!f.goal.trim() || f.goal === "Другое") m.push("цель"); if (!f.experience) m.push("опыт"); if (f.meds_yes && !f.meds.trim()) m.push("какие препараты");
+    if (!f.goals.length || (f.goals.includes("Другое") && !f.goal_other.trim())) m.push("цель"); if (!f.experience) m.push("опыт"); if (f.meds_yes && !f.meds.trim()) m.push("какие препараты");
     if (m.length) return toast("Заполните: " + m.join(", "));
     ob.step = 2; obSave(); scrollToTop(); obRules();
   };
@@ -1262,7 +1264,8 @@ async function obRules() {
     if (ob.sending) return;
     ob.sending = true;
     const btn = document.getElementById("done"); btn.disabled = true; btn.textContent = "Отправляем…";
-    const form = { ...ob.f, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") };
+    const goal = [...GOALS.filter((g) => g !== "Другое" && ob.f.goals.includes(g)), ...(ob.f.goals.includes("Другое") ? [ob.f.goal_other.trim()] : [])].join(", ");
+    const form = { ...ob.f, goal, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") };
     try {
       await api("onboard", { form, accept: true });
       state.me.name = form.name;
