@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "28";
+const VERSION = "29";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -315,7 +315,7 @@ async function todayScreen() {
     <span class="badge ${c.state === "expired" ? "bad" : "warn"}">${esc(c.state === "expired" && c.label === "не оплачено" ? "истёк" : c.label)}</span></a>`).join("");
   const isToday = d.trainings_day === d.today;
   const tr = d.trainings.map((t) => `<div class="row"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
-    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot ${p.attendance === "yes" ? "g" : "o"}"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span></div>`).join("");
+    <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot g"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span></div>`).join("");
   $app.innerHTML = `<div class="screen">
     <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
     ${title("Главная", humanDay(d.today).toLowerCase())}
@@ -455,7 +455,7 @@ async function clientCard(id, tab) {
       <div class="sec" style="margin-top:4px"><h2>Постоянное время</h2><button class="link" id="edit-rules">Изменить</button></div>
       <div class="list">${d.rules.length ? d.rules.map((r) => `<div class="row"><span class="grow"><span class="t">${DOW_LONG[r.weekday]}</span></span><b>${r.time}</b></div>`).join("") : '<div class="empty">Не задано</div>'}</div>
       <div class="sec"><h2>Ближайшие</h2></div>
-      <div class="list">${d.next.length ? d.next.map((t) => `<div class="row"><span class="grow"><span class="t">${esc(relDay(t.day))}</span><span class="s">${t.attendance === "no" ? '<span class="red">не придёт</span>' : t.attendance === "yes" ? '<span class="green">придёт</span>' : "не ответил"}</span></span><b>${t.time}</b></div>`).join("") : '<div class="empty">Нет тренировок</div>'}</div>
+      <div class="list">${d.next.length ? d.next.map((t) => `<div class="row"><span class="grow"><span class="t">${esc(relDay(t.day))}</span><span class="s">${t.attendance === "no" ? '<span class="red">не придёт</span>' : ""}</span></span><b>${t.time}</b></div>`).join("") : '<div class="empty">Нет тренировок</div>'}</div>
       <div class="sec"><h2>История</h2></div>
       <div class="list">${d.history.length ? d.history.map((t) => `<div class="row"><span class="grow"><span class="t">${esc(shortDay(t.day))}</span></span><span class="badge ${t.status === "done" ? "ok" : "bad"}">${t.status === "done" ? "Проведена" : "Не пришёл"}</span><b style="width:52px;text-align:right">${t.time}</b></div>`).join("") : '<div class="empty">Пока пусто</div>'}</div>`;
   } else {
@@ -604,8 +604,8 @@ async function scheduleScreen() {
 }
 function personRow(p) {
   const badge = p.status === "done" ? '<span class="badge ok">Проведена</span>' : p.status === "missed" ? '<span class="badge bad">Не пришёл</span>'
-    : p.attendance === "yes" ? '<span class="badge ok">Придёт</span>' : "";
-  return `<div class="pers"><span class="dot ${p.status === "missed" ? "r" : p.attendance === "yes" || p.status === "done" ? "g" : "o"}"></span><span class="n"><span class="nm">${esc(p.name)}</span><span class="tags">${p.unpaid ? '<span class="badge bad">не оплачено</span>' : ""}${p.trial ? '<span class="badge warn">новичок</span>' : ""}${badge}</span></span>
+    : "";
+  return `<div class="pers"><span class="dot ${p.status === "missed" ? "r" : "g"}"></span><span class="n"><span class="nm">${esc(p.name)}</span><span class="tags">${p.unpaid ? '<span class="badge bad">не оплачено</span>' : ""}${p.trial ? '<span class="badge warn">новичок</span>' : ""}${badge}</span></span>
     <button class="icon" style="width:34px;height:34px" data-pmenu="${p.pid}" aria-label="Действия">${I.more}</button></div>`;
 }
 function cancelRow(p) {
@@ -1091,8 +1091,7 @@ function clientHomeHtml(d, preview) {
   else if (n.attendance === "no") hero = `<div class="card"><div class="label">Вы отметили: не приду</div><b style="font-size:18px">${esc(shortDay(n.day))} · ${n.time}</b><div class="muted" style="margin:6px 0 12px">Тренер получил уведомление.</div><button class="btn line block" data-att="yes" data-pid="${n.id}">Всё-таки приду</button></div>`;
   else hero = `<section class="hero"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cap">Следующая тренировка</span><span class="badge" style="background:var(--lime);color:#121411">${esc(rel(n.day))}</span></div>
       <div><div class="big">${n.time}</div><div style="font-weight:600;margin-top:6px;color:#D7DBD2">${esc(humanDay(n.day))}</div></div>
-      ${n.attendance === "yes" ? `<div style="font-weight:700;color:var(--lime)">Вы отметили: приду ✓</div><button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button>`
-        : `<div class="btns"><button class="btn yes" data-att="yes" data-pid="${n.id}">Приду</button><button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button></div>`}</section>`;
+      <button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button></section>`;
   let pay = "";
   if (d.client.status !== "new" && P.tariff !== "free" && P.tariff !== "trial") {
     if (P.tariff === "pack") pay = `<section class="card ${P.due ? "warn" : ""}"><div class="label">Абонемент · ${P.pack_size} тренировок</div><div style="display:flex;align-items:baseline;gap:8px;margin:6px 0 10px"><b style="font-size:34px">${P.pack_left}</b><span class="muted">осталось</span></div><div class="progress"><div style="width:${Math.round(P.pack_left / P.pack_size * 100)}%"></div></div></section>`;
