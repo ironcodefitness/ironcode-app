@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "31";
+const VERSION = "32";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -24,17 +24,26 @@ function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&am
 function storeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function storeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 
+// Requests that only read data: safe to repeat if the connection drops.
+const READ_ACTIONS = new Set(["me", "home", "today", "schedule", "clients", "client_get", "payments", "tariff_stats", "notes_all", "rules", "program_get", "progress", "workout", "preview", "self", "login_poll"]);
 async function api(action, data = {}) {
   const headers = { "Content-Type": "application/json" };
   const sess = storeGet("session");
   if (sess) headers["x-session"] = sess;
   if (TG) headers["x-init-data"] = TG.initData;
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+  const body = JSON.stringify({ action, ...data });
+  const tries = READ_ACTIONS.has(action) ? 3 : 1;
   let res;
-  try { res = await fetch(API, { method: "POST", headers, body: JSON.stringify({ action, ...data }), signal: ctrl ? ctrl.signal : undefined }); }
-  catch (e) { throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."); }
-  finally { if (timer) clearTimeout(timer); }
+  for (let i = 0; i < tries; i++) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+    try { res = await fetch(API, { method: "POST", headers, body, cache: "no-store", signal: ctrl ? ctrl.signal : undefined }); break; }
+    catch (e) {
+      if (i === tries - 1) throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.");
+      await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
+    finally { if (timer) clearTimeout(timer); }
+  }
   const json = await res.json().catch(() => ({}));
   if (json.session) storeSet("session", json.session);
   if (res.status === 401) { storeSet("session", null); const e = new Error(json.error || "Нужно войти"); e.auth = true; throw e; }
@@ -249,9 +258,31 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
     busy = true;
     el.classList.add("spinning");
     el.style.transform = `translate(-50%, ${LIMIT * 0.8}px)`;
-    setTimeout(() => window.location.reload(), 250);
+    refreshAll().finally(() => { busy = false; el.classList.remove("spinning", "on", "ready"); el.style.transform = ""; });
   });
 })();
+// Fresh data (and the newest version of the app, if it was updated) without closing the app.
+async function refreshAll() {
+  try {
+    const r = await fetch(location.pathname + "?t=" + Date.now(), { cache: "no-store" });
+    const html = await r.text();
+    const m = html.match(/app\.js\?v=(\d+)/);
+    if (m && m[1] !== VERSION) { location.replace(location.pathname + "?v=" + m[1] + location.hash); return new Promise(() => {}); }
+  } catch {}
+  if (document.querySelector(".overlay") || document.body.classList.contains("typing")) return;
+  if (!TG && !storeGet("session")) return boot();
+  try { state.me = await api("me"); state.today = state.me.today || state.today; }
+  catch (e) { if (e.auth) return boot(); toast(e.message); return; }
+  const y = pageScrollY();
+  await route();
+  if (y) { if (STANDALONE) $app.scrollTop = y; else window.scrollTo(0, y); }
+}
+// Coming back to the app after a while: refresh by itself, no need to swipe or reopen.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > 30000 && state.me && (state.me.role !== "client" || state.me.form_done)) refreshAll();
+});
 // Keep the field being typed in visible above the keyboard.
 document.addEventListener("focusin", (e) => {
   const el = e.target;
