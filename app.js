@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "35";
+const VERSION = "36";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -16,6 +16,7 @@ const state = { me: null, today: null };
 const STANDALONE = !TG && (window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches);
 if (STANDALONE) document.documentElement.classList.add("standalone");
 function pageScrollY() { return STANDALONE ? $app.scrollTop : window.pageYOffset; }
+function setScrollY(y) { if (STANDALONE) $app.scrollTop = y; else window.scrollTo(0, y); }
 function scrollToTop() { if (STANDALONE) $app.scrollTop = 0; else window.scrollTo(0, 0); }
 const $app = document.getElementById("app");
 
@@ -450,12 +451,17 @@ function addClientSheet() {
 }
 
 // ---------- client card ----------
-async function clientCard(id, tab) {
-  loading();
+async function clientCard(id, tab, quiet) {
+  if (!quiet) loading();
   const d = await run(() => api("client_get", { id }));
   if (!d) return;
   const c = d.client, P = d.prices;
-  const reload = (t = tab) => { location.hash === `#/client/${id}?tab=${t}` ? clientCard(id, t) : (location.hash = `#/client/${id}?tab=${t}`); };
+  const reload = async (t = tab) => {
+    if (t !== tab) { location.hash = `#/client/${id}?tab=${t}`; return; }
+    const y = pageScrollY();
+    await clientCard(id, t, true);
+    setScrollY(y);
+  };
   const ps = d.pay_state || {};
   const untilText = c.tariff === "pack" ? `${c.pack_left} трен.` : ps.state === "none" ? ps.label : d.paid_until ? `до конца ${MONTHS_GEN[Number(d.paid_until.slice(5, 7)) - 1]}` : "не оплачено";
   const head = `<div class="card"><div style="display:flex;gap:14px;align-items:flex-start">
@@ -537,6 +543,7 @@ function payBlock(c, d) {
     const lastPack = d.payments.find((p) => p.period.startsWith("pack:"));
     return `<div class="sec"><h2>Оплата</h2></div><div class="card"><div style="display:flex;align-items:center;justify-content:space-between"><span>Осталось тренировок</span>
       <span class="stepper"><button data-pl="-1" aria-label="Минус">−</button><b class="${c.pack_left <= 1 ? "amber" : "green"}">${c.pack_left}</b><button class="plus" data-pl="1" aria-label="Плюс">+</button></span></div>
+      <button class="btn block" style="margin-top:12px;display:none" id="plsave">Сохранить</button>
       <div class="muted" style="font-size:13px;margin-top:8px">После каждой тренировки уменьшается само.${lastPack ? " Последняя оплата: " + dateShort(lastPack.paid_at) : ""}</div>
       <button class="btn dark block" style="margin-top:12px" id="paypack">Оплатил новый пакет · ${c.price} €</button></div>`;
   }
@@ -562,7 +569,15 @@ document.addEventListener("click", (e) => {
 function bindPayBlock(c, d, reload) {
   const pm = document.getElementById("paymonth"); if (pm) pm.onclick = () => payBlockSheet(c, d, reload);
   const pp = document.getElementById("paypack"); if (pp) pp.onclick = async () => { if (await run(() => api("pay", { client_id: c.id }), "Пакет оплачен")) reload(); };
-  $app.querySelectorAll("[data-pl]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id: c.id, fields: { pack_left: Math.max(0, c.pack_left + Number(b.dataset.pl)) } }))) reload(); });
+  let left = c.pack_left;
+  const plSave = document.getElementById("plsave");
+  $app.querySelectorAll("[data-pl]").forEach((b) => b.onclick = () => {
+    left = Math.max(0, left + Number(b.dataset.pl));
+    const num = b.parentElement.querySelector("b");
+    num.textContent = left; num.className = left <= 1 ? "amber" : "green";
+    if (plSave) plSave.style.display = left === c.pack_left ? "none" : "";
+  });
+  if (plSave) plSave.onclick = async () => { plSave.disabled = true; if (await run(() => api("client_update", { id: c.id, fields: { pack_left: left } }), "Сохранено")) reload(); else plSave.disabled = false; };
   $app.querySelectorAll("[data-unpay]").forEach((b) => b.onclick = async () => { if (await confirmSheet("Отменить отметку об оплате?", "Отменить") && await run(() => api("unpay", { payment_id: Number(b.dataset.unpay) }), "Отменено")) reload(); });
 }
 function payBlockSheet(c, d, reload) {
