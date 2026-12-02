@@ -256,6 +256,19 @@ async function paymentNote(client: any, day: string, time: string, prices: any) 
   return "";
 }
 
+function startedAlready(day: string, time: string) {
+  const now = madridNow();
+  return day < now.date || (day === now.date && time <= now.time);
+}
+// Mark a training as held; a pack loses one training (only once).
+async function markDone(pid: number) {
+  const p = await q(db.from("participations").select("id, client_id, counted, clients!inner(tariff, pack_left)").eq("id", pid).single());
+  await q(db.from("participations").update({ status: "done", attendance: null, counted: true }).eq("id", p.id));
+  if (p.clients.tariff === "pack" && !p.counted) {
+    await db.from("clients").update({ pack_left: Math.max(0, p.clients.pack_left - 1) }).eq("id", p.client_id);
+  }
+}
+
 async function once(key: string) {
   const { error } = await db.from("sent_log").insert({ key });
   return !error;
@@ -632,7 +645,14 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "restore": {
-      await q(db.from("participations").update({ status: "planned", attendance: null }).eq("id", Number(b.pid)));
+      // A training that has already started comes back as held; a future one goes back into the schedule.
+      const p = await q(db.from("participations").select("id, trainings!inner(day, time)").eq("id", Number(b.pid)).single());
+      if (startedAlready(p.trainings.day, p.trainings.time)) await markDone(p.id);
+      else await q(db.from("participations").update({ status: "planned", attendance: null }).eq("id", p.id));
+      return { ok: true };
+    }
+    case "mark_done": {
+      await markDone(Number(b.pid));
       return { ok: true };
     }
     case "mark_missed": {

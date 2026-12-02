@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "37";
+const VERSION = "38";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -734,6 +734,12 @@ function findPerson(pid) {
   for (const t of (sched.data ? sched.data.trainings : [])) { const p = t.people.find((x) => x.pid === pid); if (p) return { t, p }; }
   return null;
 }
+// Has this training already started (device time, Madrid)?
+function started(day, time) {
+  const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+  const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, now = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return day < today || (day === today && time <= now);
+}
 async function personMenu(pid) {
   const f = findPerson(pid);
   if (!f) return;
@@ -741,9 +747,12 @@ async function personMenu(pid) {
   const sh = openSheet(`${sheetHead(p.name)}<div class="muted" style="margin:-6px 0 14px">${esc(humanDay(t.day))}, ${t.time}</div><div class="stack">
     <a class="btn soft block" href="#/client/${p.client_id}">${I.user} Карточка клиента</a>
     <a class="btn soft block" href="#/move/${pid}">Перенести</a>
+    ${p.status === "planned" && started(t.day, t.time) ? '<button class="btn soft block" data-a="done">Проведена</button>' : ""}
     ${p.status === "missed" ? '<button class="btn soft block" data-a="unmiss">Отменить «не пришёл»</button>' : '<button class="btn soft block" data-a="miss">Не пришёл</button>'}
     <button class="btn danger block" data-a="del">Отменить тренировку</button></div>`);
   sh.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeSheet));
+  const dn = sh.querySelector('[data-a="done"]');
+  if (dn) dn.onclick = async () => { closeSheet(); if (await run(() => api("mark_done", { pid }), "Сохранено")) { sched.data = null; scheduleScreen(); } };
   const m = sh.querySelector('[data-a="miss"],[data-a="unmiss"]');
   m.onclick = async () => { closeSheet(); if (await run(() => api("mark_missed", { pid, undo: m.dataset.a === "unmiss" }), "Сохранено")) { sched.data = null; scheduleScreen(); } };
   sh.querySelector('[data-a="del"]').onclick = async () => { closeSheet(); if (await confirmSheet(`Отменить тренировку: ${p.name}, ${shortDay(t.day)} в ${t.time}? Клиент получит уведомление.`, "Отменить") && await run(() => api("remove", { pid }), "Тренировка отменена")) { sched.data = null; scheduleScreen(); } };
