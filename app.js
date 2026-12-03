@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "39";
+const VERSION = "40";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -594,19 +594,19 @@ function payBlockSheet(c, d, reload) {
   if (c.tariff === "pack") return packPaySheet(c, reload);
   const cur = state.today.slice(0, 7);
   const firstUnpaid = d.paid_until && d.paid_until >= cur ? shiftMonth(d.paid_until, 1) : cur;
-  let start = firstUnpaid, n = 1;
+  const start = firstUnpaid;
+  let n = 1;
   const sh = openSheet("");
+  const short = (m) => MONTHS[Number(m.slice(5, 7)) - 1].slice(0, 3);
   const draw = () => {
-    const opts = [cur, shiftMonth(cur, 1), shiftMonth(cur, 2)];
-    if (!opts.includes(start)) opts.push(start);
     const end = shiftMonth(start, n - 1);
+    const cells = Array.from({ length: 12 }, (_, i) => shiftMonth(start, i));
     sh.innerHTML = `${sheetHead("Отметить оплату")}<div class="muted" style="font-size:14px;margin-top:-4px">${esc(c.name)} · ${c.price} € в месяц</div>
-      <div class="field"><span>С какого месяца</span><div class="chips wrap">${opts.map((m) => `<button class="chip ${m === start ? "on" : ""}" data-s="${m}">${monthName(m)}</button>`).join("")}</div></div>
-      <div class="field"><span>Сколько месяцев (можно наперёд)</span><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${Array.from({ length: 12 }, (_, i) => i + 1).map((k) => `<button class="chip ${k === n ? "on" : ""}" style="justify-content:center;padding:0" data-n="${k}">${k}</button>`).join("")}</div></div>
-      <div class="card flat" style="margin-top:14px;font-size:15px">${n === 1 ? monthTitle(start) : `${monthName(start)} — ${monthTitle(end)}`} · <b>${c.price * n} €</b></div>
+      <div class="field"><span>По какой месяц оплатил</span>
+      <div class="mgrid">${cells.map((m, i) => `<button class="mcell ${i < n ? (i === n - 1 ? "end" : "in") : ""}" data-n="${i + 1}">${short(m)}${m.slice(5, 7) === "01" || i === 0 ? `<small>${m.slice(0, 4)}</small>` : ""}</button>`).join("")}</div></div>
+      <div class="card flat" style="margin-top:14px;font-size:15px">${n === 1 ? monthTitle(start) : `${monthName(start)} — ${monthTitle(end)}`} · ${n} мес. · <b>${c.price * n} €</b></div>
       <button class="btn block" style="margin-top:14px" id="ok">Оплатил</button>`;
     sh.querySelector("[data-close]").onclick = closeSheet;
-    sh.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { start = b.dataset.s; draw(); });
     sh.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { n = Number(b.dataset.n); draw(); });
     sh.querySelector("#ok").onclick = async () => { if (await run(() => api("pay", { client_id: c.id, period: start, months: n }), "Оплата отмечена")) { closeSheet(); reload(); } };
   };
