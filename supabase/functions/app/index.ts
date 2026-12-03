@@ -247,11 +247,11 @@ async function paymentNote(client: any, day: string, time: string, prices: any) 
   if (client.tariff === "2x" || client.tariff === "3x") {
     const next = nextMonth(monthOf(day));
     if (await isLastOfMonth(client.id, day, time) && !(await isPaid(client.id, next))) {
-      return `Сегодня оплата абонемента за ${monthName(next)}: ${priceOf(client, prices)} €.`;
+      return `Сегодня оплата абонемента за ${monthName(next)}.`;
     }
   }
   if (client.tariff === "pack" && client.pack_left <= 1) {
-    return `Сегодня последняя тренировка пакета. Оплата нового пакета: ${priceOf(client, prices)} €.`;
+    return `Сегодня последняя тренировка пакета. Оплата нового пакета.`;
   }
   return "";
 }
@@ -349,7 +349,7 @@ async function runCron() {
     const online = await q(db.from("clients").select("*").eq("status", "active").eq("tariff", "online"));
     for (const c of online as any[]) {
       if (await isPaid(c.id, period) || !(await once(`online:${c.id}:${period}`))) continue;
-      await sendToClient(c, `Сегодня оплата за ${monthName(period)}: ${priceOf(c, s.prices)} €.`, "payment");
+      await sendToClient(c, `Сегодня оплата за ${monthName(period)}.`, "payment");
     }
   }
   // Old login codes.
@@ -473,7 +473,7 @@ async function setAttendance(tgId: number, pid: number, value: "yes" | "no") {
     const rest = (await clientTrainings(p.client_id, p.trainings.day, `${m}-31`)).filter((t: any) => t.attendance !== "no" && t.status === "planned");
     if (!rest.length && !(await isPaid(p.client_id, next))) {
       const s = await getSettings();
-      message += `\n\nВ этом месяце тренировок больше нет. Оплату за ${monthName(next)} (${priceOf(p.clients, s.prices)} €) нужно передать тренеру на ближайшей тренировке.`;
+      message += `\n\nВ этом месяце тренировок больше нет. Оплату за ${monthName(next)} нужно передать тренеру на ближайшей тренировке.`;
     }
   }
   await db.from("notifications").insert({ client_id: p.client_id, kind: "attendance", text: value === "yes" ? `Вы отметили: приду — ${when}` : `Вы отметили: не приду — ${when}` });
