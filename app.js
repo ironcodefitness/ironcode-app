@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "43";
+const VERSION = "44";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1338,7 +1338,7 @@ async function obRules() {
     ob.sending = true;
     const btn = document.getElementById("done"); btn.disabled = true; btn.textContent = "Отправляем…";
     const goal = [...GOALS.filter((g) => g !== "Другое" && ob.f.goals.includes(g)), ...(ob.f.goals.includes("Другое") ? [ob.f.goal_other.trim()] : [])].join(", ");
-    const form = { ...ob.f, goal, name: ob.f.name.trim().replace(/\s+/g, " "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") };
+    const form = { ...ob.f, goal, name: ob.f.name.trim().replace(/\s+/g, " ").split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), height_weight: [ob.f.height.trim() ? ob.f.height.trim() + " см" : "", ob.f.weight.trim() ? ob.f.weight.trim() + " кг" : ""].filter(Boolean).join(", ") };
     try {
       await api("onboard", { form, accept: true });
       state.me.name = form.name;
