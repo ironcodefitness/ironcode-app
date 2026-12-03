@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "44";
+const VERSION = "45";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -868,11 +868,16 @@ const FEEL_TXT = { easy: "Л", mid: "С", hard: "Т" };
 function mountEditor(el, person, dayHint) {
   const E = { el, person, program: null, day: null, timer: null };
   person.editor = E;
-  const days = person.days && person.days.length ? person.days : [1, 2, 3, 4, 5, 6, 7];
+  const baseDays = person.days && person.days.length ? person.days : [1, 2, 3, 4, 5, 6, 7];
+  // Day tabs: the client's training days plus every day the program has exercises on
+  // (e.g. a Saturday workout given on alternate Thursdays stays its own tab).
+  let days = baseDays;
+  const setDays = () => { days = [...new Set([...baseDays, ...(E.program ? E.program.exercises.map((x) => x.day).filter(Boolean) : [])])].sort((a, b) => a - b); };
   const dayOf = (x) => (x.day && days.includes(x.day) ? x.day : days[0]);
   const pick = () => [...person.programs].sort((a, b) => String(b.last_used || "").localeCompare(String(a.last_used || "")))[0] || null;
   const load = async (pid) => {
     E.program = pid ? await run(() => api("program_get", { id: pid })) : null;
+    setDays();
     const cnt = (d) => E.program ? E.program.exercises.filter((x) => dayOf(x) === d).length : 0;
     E.day = dayHint && days.includes(dayHint) && (!E.program || cnt(dayHint)) ? dayHint : (days.find((d) => cnt(d)) || (dayHint && days.includes(dayHint) ? dayHint : days[0]));
     draw();
