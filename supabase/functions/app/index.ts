@@ -569,14 +569,8 @@ async function buildHome(me: any, s: any) {
   const trainings = await clientTrainings(me.id, today, addDays(today, 13));
   const upcoming = trainings.filter((t: any) => t.status === "planned");
   const next = upcoming.find((t: any) => t.attendance !== "no") ?? upcoming[0] ?? null;
-  let pay: any = { tariff: me.tariff, text: tariffText(me), price: priceOf(me, s.prices) };
-  if (me.tariff === "pack") pay = { ...pay, pack_size: me.pack_size, pack_left: me.pack_left, due: me.pack_left <= 1 };
-  else if (isMonthly(me)) {
-    const pu = (await paidUntilMap([me.id])).get(me.id);
-    const period = billingMonth(today);
-    pay = { ...pay, period, period_name: monthName(period), paid: !!pu && pu >= period, paid_until: pu ?? null, paid_until_name: pu ? monthName(pu) : null };
-    if (next && me.tariff !== "online") pay.due_today = next.day === today && !!(await paymentNote(me, next.day, next.time, s.prices));
-  }
+  // The client never sees money: only the tariff and, for a pack, how many trainings are left.
+  const pay: any = me.tariff === "pack" ? { tariff: me.tariff, pack_size: me.pack_size, pack_left: me.pack_left } : { tariff: me.tariff };
   const notes = await q(db.from("notifications").select("kind, text, created_at").eq("client_id", me.id).order("created_at", { ascending: false }).limit(30));
   return { client: { name: me.name, status: me.status, away: me.away }, today, next, trainings: upcoming, pay, notifications: notes };
 }

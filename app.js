@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "40";
+const VERSION = "41";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1175,12 +1175,7 @@ function clientHomeHtml(d, preview) {
       <button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button></section>`;
   let pay = "";
   if (d.client.status !== "new" && P.tariff !== "free" && P.tariff !== "trial") {
-    if (P.tariff === "pack") pay = `<section class="card ${P.due ? "warn" : ""}"><div class="label">Абонемент · ${P.pack_size} тренировок</div><div style="display:flex;align-items:baseline;gap:8px;margin:6px 0 10px"><b style="font-size:34px">${P.pack_left}</b><span class="muted">осталось</span></div><div class="progress"><div style="width:${Math.round(P.pack_left / P.pack_size * 100)}%"></div></div></section>`;
-    else {
-      const t = P.paid ? `Оплачено до конца ${MONTHS_GEN[Number(P.paid_until.slice(5, 7)) - 1]}` : P.due_today ? "Сегодня оплата" : P.text;
-      const s = P.paid ? `Абонемент: ${esc(P.label || P.text)}` : P.due_today ? `Сегодня оплата абонемента за ${esc(P.period_name)}: ${P.price} €` : "Оплата за следующий месяц — на последней тренировке месяца.";
-      pay = `<section class="card ${P.due_today && !P.paid ? "warn" : ""}"><div class="label">Абонемент</div><b style="font-size:22px">${esc(t)}</b><div class="muted" style="margin-top:4px;font-size:15px">${s}</div></section>`;
-    }
+    if (P.tariff === "pack") pay = `<section class="card"><div class="label">Абонемент · ${P.pack_size} тренировок</div><div style="display:flex;align-items:baseline;gap:8px;margin:6px 0 10px"><b style="font-size:34px">${P.pack_left}</b><span class="muted">осталось</span></div><div class="progress"><div style="width:${Math.round(P.pack_left / P.pack_size * 100)}%"></div></div></section>`;
   }
   const week = [];
   for (let i = 0; i < 7; i++) { const dd = addDays(d.today, i); const t = d.trainings.find((x) => x.day === dd); week.push(`<div class="day ${t && n && t.id === n.id ? "on" : ""}" style="${t && t.attendance === "no" ? "opacity:.45;text-decoration:line-through" : ""}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${t ? "<i></i>" : '<i style="background:transparent"></i>'}</div>`); }
