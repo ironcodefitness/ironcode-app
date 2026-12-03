@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "45";
+const VERSION = "46";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -279,12 +279,6 @@ async function refreshAll() {
   await route();
   if (y) { if (STANDALONE) $app.scrollTop = y; else window.scrollTo(0, y); }
 }
-// Coming back to the app after a while: refresh by itself, no need to swipe or reopen.
-let hiddenAt = 0;
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-  if (hiddenAt && Date.now() - hiddenAt > 30000 && state.me && (state.me.role !== "client" || state.me.form_done)) refreshAll();
-});
 // Keep the field being typed in visible above the keyboard.
 document.addEventListener("focusin", (e) => {
   const el = e.target;
