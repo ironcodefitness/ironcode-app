@@ -523,7 +523,8 @@ async function handleApi(req: Request) {
 async function clientAction(action: string, b: any, s: any, me: any, tgId: number) {
   if (action === "me") return { role: me ? "client" : "guest", bot_username: s.bot_username, name: me?.name ?? null, form_done: !!me?.form_done, today: madridNow().date };
   if (!me) fail(403, "Сначала нажмите Start в боте");
-  if (action === "rules") return { rules: s.rules, accepted_at: me.rules_accepted_at };
+  // Rules are shown to a client only while registering.
+  if (action === "rules") { if (me.form_done) fail(403, "Нет доступа"); return { rules: s.rules, accepted_at: me.rules_accepted_at }; }
   if (action === "onboard") {
     const f = b.form ?? {};
     const str = (v: unknown, max = 500) => String(v ?? "").trim().slice(0, max);

@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "41";
+const VERSION = "42";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -308,7 +308,6 @@ function route() {
   if (state.me.role === "client") {
     if (!state.me.form_done) return onboardingScreen();
     if (page === "reminders") return clientReminders();
-    if (page === "rules") return rulesScreen();
     return clientHome();
   }
   switch (page) {
@@ -1183,7 +1182,7 @@ function clientHomeHtml(d, preview) {
     ${title("Привет, " + d.client.name.split(" ")[0])}
     <div class="stack">${hero}${pay}</div>
     ${P.tariff !== "online" && d.client.status !== "new" ? `<div class="sec"><h2>Ближайшие 7 дней</h2></div><div class="days">${week.join("")}</div>` : ""}
-    ${preview ? "" : `<div class="stack" style="margin-top:24px"><a class="btn soft block" href="#/reminders">${I.bell} Напоминания</a><a class="btn soft block" href="#/rules">Правила тренировок</a><a class="btn line block" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a></div>`}`;
+    ${preview ? "" : `<div class="stack" style="margin-top:24px"><a class="btn soft block" href="#/reminders">${I.bell} Напоминания</a><a class="btn line block" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a></div>`}`;
 }
 async function clientHome() {
   loading();
@@ -1215,13 +1214,6 @@ async function clientReminders() {
   $app.innerHTML = `<div class="screen no-nav">${topbar("#/home")}${title("Напоминания")}
     <div class="stack">${d.notifications.length ? d.notifications.map((x) => `<div class="card notif">${ic(x.kind)}<span style="flex:1"><div class="txt">${esc(x.text)}</div><div class="when">${dateTimeShort(x.created_at)}</div></span></div>`).join("") : '<div class="card empty">Пока напоминаний нет</div>'}</div></div>`;
 }
-async function rulesScreen() {
-  loading();
-  const r = await run(() => api("rules"));
-  if (!r) return;
-  $app.innerHTML = `<div class="screen no-nav">${topbar("#/home")}${title("Правила", r.accepted_at ? "Вы приняли правила " + dateTimeShort(r.accepted_at) : "")}<div class="card" style="font-size:15px;line-height:1.55;white-space:pre-line">${esc(r.rules)}</div></div>`;
-}
-
 // ---------- client onboarding: questionnaire + rules ----------
 const ob = { step: 1, f: { name: "", phone: "", age: "", height: "", weight: "", goals: [], goal_other: "", experience: "", health: "", meds_yes: false, meds: "", nutrition: false }, rules: null, accepted: false, sending: false, loaded: false };
 const GOALS = ["Похудеть", "Набрать массу", "Сила", "Здоровье", "Другое"];
