@@ -4,10 +4,11 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "42";
+const VERSION = "43";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const MONTHS_PREP = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
 const DOW_LONG = ["", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
 const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
@@ -836,9 +837,9 @@ async function moveScreen(pid) {
       const same = st.day === src.t.day && time === src.t.time;
       const overlap = n === 0 && clashes(time, busy);
       const full = n >= max || same || overlap;
-      const note = same ? "сейчас" : overlap ? "рядом другая" : n === 0 ? "свободно" : full ? "занято" : `группа ${n}/${max}`;
+      const note = same ? "сейчас" : overlap ? "рядом другая" : n === 0 ? "свободно" : esc(t.people.map((p) => (p.name || "").split(" ")[0]).join(", "));
       const on = time === st.time;
-      return `<button class="day ${on ? "on" : ""}" style="height:58px;${full && !on ? "opacity:.4" : ""}" ${full ? "disabled" : `data-time="${time}"`}><b>${time}</b><span style="font-size:12px">${note}</span></button>`;
+      return `<button class="day ${on ? "on" : ""}" style="height:58px;${full && !on ? "opacity:.4" : ""}" ${full ? "disabled" : `data-time="${time}"`}><b>${time}</b><span style="font-size:12px;max-width:100%;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${note}</span></button>`;
     }).join("");
     $app.innerHTML = `<div class="screen no-nav">${topbar("#/schedule")}${title("Перенос", `${src.p.name} · сейчас ${shortDay(src.t.day)}, ${src.t.time}`)}
       <div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>Новый день</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
@@ -1176,13 +1177,39 @@ function clientHomeHtml(d, preview) {
   if (d.client.status !== "new" && P.tariff !== "free" && P.tariff !== "trial") {
     if (P.tariff === "pack") pay = `<section class="card"><div class="label">Абонемент · ${P.pack_size} тренировок</div><div style="display:flex;align-items:baseline;gap:8px;margin:6px 0 10px"><b style="font-size:34px">${P.pack_left}</b><span class="muted">осталось</span></div><div class="progress"><div style="width:${Math.round(P.pack_left / P.pack_size * 100)}%"></div></div></section>`;
   }
-  const week = [];
-  for (let i = 0; i < 7; i++) { const dd = addDays(d.today, i); const t = d.trainings.find((x) => x.day === dd); week.push(`<div class="day ${t && n && t.id === n.id ? "on" : ""}" style="${t && t.attendance === "no" ? "opacity:.45;text-decoration:line-through" : ""}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${t ? "<i></i>" : '<i style="background:transparent"></i>'}</div>`); }
+  // Month calendar: the client's trainings this month (and next month near the end of it).
+  const monthCal = (m) => {
+    const first = m + "-01", startWd = weekdayOf(first);
+    const days = Number(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate());
+    const cells = [];
+    for (let i = 1; i < startWd; i++) cells.push('<span></span>');
+    for (let k = 1; k <= days; k++) {
+      const dd = `${m}-${String(k).padStart(2, "0")}`;
+      const t = d.trainings.find((x) => x.day === dd);
+      const past = dd < d.today;
+      if (t && !past) cells.push(`<button class="cd tr ${t.attendance === "no" ? "no" : ""} ${dd === d.today ? "today" : ""}" ${preview ? "disabled" : `data-tday="${t.id}"`}>${k}</button>`);
+      else cells.push(`<span class="cd ${past ? "past" : ""} ${dd === d.today ? "today" : ""}">${k}</span>`);
+    }
+    return `<div class="sec"><h2>Тренировки в ${MONTHS_PREP[Number(m.slice(5, 7)) - 1]}</h2></div><div class="card cal"><div class="cal-h">${DOW_SHORT.slice(1).map((x) => `<span>${x}</span>`).join("")}</div><div class="cal-g">${cells.join("")}</div></div>`;
+  };
+  const curM = d.today.slice(0, 7);
+  const nextM = shiftMonth(curM, 1);
+  const showNext = d.trainings.some((t) => t.day.startsWith(nextM) && t.day <= addDays(d.today, 13));
+  const cal = monthCal(curM) + (showNext ? monthCal(nextM) : "");
   return `<div class="topbar"><img class="logo" src="${LOGO}" alt="Iron Code Fitness"><span class="brand">Iron Code</span></div>
     ${title("Привет, " + d.client.name.split(" ")[0])}
     <div class="stack">${hero}${pay}</div>
-    ${P.tariff !== "online" && d.client.status !== "new" ? `<div class="sec"><h2>Ближайшие 7 дней</h2></div><div class="days">${week.join("")}</div>` : ""}
+    ${P.tariff !== "online" && d.client.status !== "new" ? cal : ""}
     ${preview ? "" : `<div class="stack" style="margin-top:24px"><a class="btn soft block" href="#/reminders">${I.bell} Напоминания</a><a class="btn line block" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a></div>`}`;
+}
+// «Точно не придёте?» — resolves true when the client confirms.
+function confirmNo(t) {
+  return new Promise((resolve) => {
+    const sh = openSheet(`<h2 style="font-size:20px;line-height:1.3">Точно не придёте?</h2><div class="muted" style="margin-top:6px;font-size:16px">${esc(humanDay(t.day))}, ${t.time}</div>
+      <div class="btns" style="margin-top:18px"><button class="btn soft" data-c="no">Нет</button><button class="btn danger" data-c="yes">Да, не приду</button></div>`);
+    sh.querySelector('[data-c="no"]').onclick = () => { closeSheet(); resolve(false); };
+    sh.querySelector('[data-c="yes"]').onclick = () => { closeSheet(); resolve(true); };
+  });
 }
 async function clientHome() {
   loading();
@@ -1191,6 +1218,30 @@ async function clientHome() {
   state.today = d.today;
   $app.innerHTML = `<div class="screen no-nav">${clientHomeHtml(d, false)}</div>`;
 
+  $app.querySelectorAll("[data-tday]").forEach((b) => b.onclick = () => {
+    const t = d.trainings.find((x) => x.id === Number(b.dataset.tday));
+    if (!t) return;
+    const no = t.attendance === "no";
+    const sh = openSheet(`${sheetHead(`${humanDay(t.day)}, ${t.time}`)}
+      ${no ? '<div class="muted" style="margin:-4px 0 14px">Вы отметили: не приду</div>' : ""}
+      <button class="btn ${no ? "line" : "danger"} block" data-a="${no ? "chg" : "no"}">${no ? "Передумал" : "Не приду"}</button>`);
+    sh.querySelector("[data-close]").onclick = closeSheet;
+    sh.querySelector("[data-a]").onclick = async (e) => {
+      const btn = e.currentTarget; btn.disabled = true;
+      if (no) {
+        const r = await run(() => api("changed_mind", { pid: t.id }));
+        if (!r) { btn.disabled = false; return; }
+        sh.innerHTML = `<h2 style="font-size:20px;line-height:1.35">${esc(r.message)}</h2><a class="btn block" style="margin-top:18px" href="${TRAINER_CHAT}" data-chat>${I.chat} Написать тренеру</a>`;
+        sh.querySelector("[data-chat]").addEventListener("click", () => setTimeout(closeSheet, 0));
+        return;
+      }
+      sh.innerHTML = `<h2 style="font-size:20px;line-height:1.3">Точно не придёте?</h2><div class="muted" style="margin-top:6px;font-size:16px">${esc(humanDay(t.day))}, ${t.time}</div>
+        <div class="btns" style="margin-top:18px"><button class="btn soft" data-c="no">Нет</button><button class="btn danger" data-c="yes">Да, не приду</button></div>`;
+      sh.querySelector('[data-c="no"]').onclick = closeSheet;
+      const yes = sh.querySelector('[data-c="yes"]');
+      yes.onclick = async () => { yes.disabled = true; const r = await run(() => api("attend", { pid: t.id, value: "no" })); if (r) { closeSheet(); toast("Тренер получил уведомление"); clientHome(); } else yes.disabled = false; };
+    };
+  });
   $app.querySelectorAll("[data-chg]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     const r = await run(() => api("changed_mind", { pid: Number(b.dataset.chg) }));
@@ -1201,6 +1252,8 @@ async function clientHome() {
     sh.querySelector("[data-chat]").addEventListener("click", () => setTimeout(closeSheet, 0));
   });
   $app.querySelectorAll("[data-att]").forEach((b) => b.onclick = async () => {
+    const t = d.next;
+    if (b.dataset.att === "no" && t && !(await confirmNo(t))) return;
     b.disabled = true;
     const r = await run(() => api("attend", { pid: Number(b.dataset.pid), value: b.dataset.att }));
     if (r) { toast(b.dataset.att === "yes" ? "Отлично, ждём!" : "Тренер получил уведомление"); clientHome(); } else b.disabled = false;

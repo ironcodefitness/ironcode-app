@@ -363,7 +363,28 @@ async function handleBot(update: any) {
   if (update.callback_query) {
     const cq = update.callback_query;
     const [kind, pidStr, val] = String(cq.data ?? "").split(":");
-    if (kind === "att" && (val === "yes" || val === "no")) {
+    if (kind === "att" && val === "no" && cq.message) {
+      // Ask first: «Точно не придёшь?»
+      const p = await q(db.from("participations").select("id, status, trainings!inner(day, time), clients!inner(tg_id)").eq("id", Number(pidStr)).maybeSingle());
+      await tg("answerCallbackQuery", { callback_query_id: cq.id });
+      if (!p || p.clients.tg_id !== cq.from.id) return;
+      if (p.status !== "planned") { await tg("sendMessage", { chat_id: cq.message.chat.id, text: "Эта тренировка уже прошла или отменена" }); return; }
+      await tg("sendMessage", {
+        chat_id: cq.message.chat.id, text: `Точно не придёшь?\n${humanDay(p.trainings.day)}, ${p.trainings.time}`,
+        reply_markup: { inline_keyboard: [[{ text: "Да, не приду", callback_data: `attc:${pidStr}:${cq.message.message_id}` }, { text: "Нет", callback_data: `attx:${pidStr}` }]] },
+      });
+    } else if (kind === "attx") {
+      await tg("answerCallbackQuery", { callback_query_id: cq.id });
+      if (cq.message) await tg("deleteMessage", { chat_id: cq.message.chat.id, message_id: cq.message.message_id });
+    } else if (kind === "attc") {
+      const res = await setAttendance(cq.from.id, Number(pidStr), "no");
+      await tg("answerCallbackQuery", { callback_query_id: cq.id });
+      if (cq.message) {
+        await tg("deleteMessage", { chat_id: cq.message.chat.id, message_id: cq.message.message_id });
+        if (res.ok && Number(val)) await tg("editMessageReplyMarkup", { chat_id: cq.message.chat.id, message_id: Number(val), reply_markup: { inline_keyboard: [] } });
+        await tg("sendMessage", { chat_id: cq.message.chat.id, text: res.message, ...(res.ok ? { reply_markup: changedMindButton(Number(pidStr)) } : {}) });
+      }
+    } else if (kind === "att" && (val === "yes" || val === "no")) {
       const res = await setAttendance(cq.from.id, Number(pidStr), val);
       await tg("answerCallbackQuery", { callback_query_id: cq.id, text: res.message });
       if (res.ok && cq.message) {
@@ -567,7 +588,11 @@ async function clientAction(action: string, b: any, s: any, me: any, tgId: numbe
 
 async function buildHome(me: any, s: any) {
   const today = madridNow().date;
-  const trainings = await clientTrainings(me.id, today, addDays(today, 13));
+  // This month's trainings (at least two weeks ahead) for the client's calendar.
+  const [y, mo] = today.split("-").map(Number);
+  const endOfMonth = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
+  const to = endOfMonth > addDays(today, 13) ? endOfMonth : addDays(today, 13);
+  const trainings = await clientTrainings(me.id, today, to);
   const upcoming = trainings.filter((t: any) => t.status === "planned");
   const next = upcoming.find((t: any) => t.attendance !== "no") ?? upcoming[0] ?? null;
   // The client never sees money: only the tariff and, for a pack, how many trainings are left.
