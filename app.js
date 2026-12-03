@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "38";
+const VERSION = "39";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -602,7 +602,7 @@ function payBlockSheet(c, d, reload) {
     const end = shiftMonth(start, n - 1);
     sh.innerHTML = `${sheetHead("Отметить оплату")}<div class="muted" style="font-size:14px;margin-top:-4px">${esc(c.name)} · ${c.price} € в месяц</div>
       <div class="field"><span>С какого месяца</span><div class="chips wrap">${opts.map((m) => `<button class="chip ${m === start ? "on" : ""}" data-s="${m}">${monthName(m)}</button>`).join("")}</div></div>
-      <div class="field"><span>Сколько месяцев (можно наперёд)</span><div class="chips wrap">${[1, 2, 3, 6].map((k) => `<button class="chip ${k === n ? "on" : ""}" data-n="${k}">${k}</button>`).join("")}</div></div>
+      <div class="field"><span>Сколько месяцев (можно наперёд)</span><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${Array.from({ length: 12 }, (_, i) => i + 1).map((k) => `<button class="chip ${k === n ? "on" : ""}" style="justify-content:center;padding:0" data-n="${k}">${k}</button>`).join("")}</div></div>
       <div class="card flat" style="margin-top:14px;font-size:15px">${n === 1 ? monthTitle(start) : `${monthName(start)} — ${monthTitle(end)}`} · <b>${c.price * n} €</b></div>
       <button class="btn block" style="margin-top:14px" id="ok">Оплатил</button>`;
     sh.querySelector("[data-close]").onclick = closeSheet;
