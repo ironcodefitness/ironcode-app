@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "47";
+const VERSION = "48";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -683,6 +683,8 @@ function slotCard(t, withTime = true) {
     ${t.people.map(personRow).join("")}${t.cancelled.map(cancelRow).join("")}
 </div>`;
 }
+// Every day shows all hourly slots 9:00–20:00 (plus any training at another time).
+const DAY_SLOTS = Array.from({ length: 12 }, (_, i) => `${String(9 + i).padStart(2, "0")}:00`);
 // Permanent week: weekday tabs and hourly slots with the clients who come every week at that time.
 function renderWeek(d) {
   const W = d.week;
@@ -693,15 +695,13 @@ function renderWeek(d) {
     return `<button class="day ${w === wd ? "on" : ""}" data-wd="${w}">${DOW_SHORT[w]}<b>${n || "–"}</b><i style="background:transparent"></i></button>`;
   });
   const rules = W.rules.filter((r) => r.weekday === wd);
-  const wh = (W.work_hours && W.work_hours[String(wd)]) || [];
+  const wh = DAY_SLOTS;
   const times = [...new Set([...wh, ...rules.map((r) => r.time)])].sort();
-  const busy = [...new Set(rules.map((r) => r.time))];
   let next = state.today; while (weekdayOf(next) !== wd) next = addDays(next, 1);
   document.getElementById("sbody").innerHTML = `<div class="days">${tabs.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(DOW_LONG[wd])} · каждую неделю</div>
     <div class="tl">${times.length ? times.map((time) => {
       const ppl = rules.filter((r) => r.time === time).sort((a, z) => a.name.localeCompare(z.name));
       if (ppl.length) return `<div class="tm">${time}</div><div><div class="slot ${ppl.length > 1 ? "group" : ""}">${ppl.length > 1 ? `<div class="gh">${I.bolt} Совместная тренировка</div>` : ""}${ppl.map((r) => `<a class="pers" href="#/client/${r.client_id}"><span class="dot ${r.away ? "" : "g"}"></span><span class="n"><span class="nm">${esc(r.name)}</span>${r.away ? `<span class="tags"><span class="badge warn">${r.away_reason === "sick" ? "болеет" : "отсутствует"}</span></span>` : ""}</span></a>`).join("")}</div></div>`;
-      if (clashes(time, busy)) return "";
       return `<div class="tm">${time}</div><button class="free" data-wfree="${next}|${time}"><span>свободно</span></button>`;
     }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
   document.querySelectorAll("[data-wd]").forEach((b) => b.onclick = () => { sched.wd = Number(b.dataset.wd); renderWeek(d); });
@@ -715,10 +715,9 @@ function renderGraph(d) {
     const busy = d.trainings.some((t) => t.day === dd && t.people.length);
     days.push(`<button class="day ${dd === day ? "on" : ""} ${dd === state.today ? "today" : ""}" data-day="${dd}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${busy ? "<i></i>" : '<i style="background:transparent"></i>'}</button>`);
   }
-  const wh = (d.work_hours && d.work_hours[String(weekdayOf(day))]) || [];
+  const wh = DAY_SLOTS;
   const tr = d.trainings.filter((t) => t.day === day);
   const times = [...new Set([...wh, ...tr.filter((t) => t.people.length || t.cancelled.length).map((t) => t.time)])].sort();
-  const busy = tr.filter((t) => t.people.length).map((t) => t.time);
   const end = addDays(monday, 6);
   const range = `${dayNum(monday)} ${MONTHS_GEN[Number(monday.slice(5, 7)) - 1].slice(0, 3)} – ${dayNum(end)} ${MONTHS_GEN[Number(end.slice(5, 7)) - 1].slice(0, 3)}`;
   document.getElementById("sbody").innerHTML = `<div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>${range}</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
@@ -727,7 +726,6 @@ function renderGraph(d) {
       const t = tr.find((x) => x.time === time);
       if (t && t.people.length) return `<div class="tm">${time}</div><div>${slotCard(t, false)}</div>`;
       if (t && t.cancelled.length) return `<div class="tm">${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
-      if (clashes(time, busy)) return "";
       return `<div class="tm">${time}</div><div class="free"><span>свободно</span></div>`;
     }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
