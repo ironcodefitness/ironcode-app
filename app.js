@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "46";
+const VERSION = "47";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -648,23 +648,21 @@ async function scheduleScreen() {
   if (!sched.day) sched.day = state.today;
   loading();
   let d;
-  if (sched.view === "list") {
-    const from = sched.range === "all" ? addDays(state.today, -14) : state.today;
-    d = await run(() => api("schedule", { from, to: addDays(state.today, 13) }));
-    if (d) sched.data = d;
-  } else d = await run(() => loadWeek(sched.day));
+  // «График» — the permanent week (who comes on which weekday); «Список» — the real dates with moves and cancellations.
+  if (sched.view !== "list" && sched.view !== "graph") sched.view = "graph";
+  if (sched.view === "graph") d = await run(async () => { const [w, wk] = await Promise.all([api("week_rules"), loadWeek(sched.day)]); return { ...wk, week: w }; });
+  else d = await run(() => loadWeek(sched.day));
   if (!d) return;
-  const total = d.trainings.reduce((a, t) => a + t.people.length, 0);
-  $app.innerHTML = `<div class="screen">${title("Расписание", plural(total, "тренировка", "тренировки", "тренировок") + (sched.view === "list" ? " в списке" : " на неделе"))}
+  const total = sched.view === "graph" ? d.week.rules.length : d.trainings.reduce((a, t) => a + t.people.length, 0);
+  $app.innerHTML = `<div class="screen">${title("Расписание", sched.view === "graph" ? plural(total, "постоянная тренировка", "постоянные тренировки", "постоянных тренировок") + " в неделю" : plural(total, "тренировка", "тренировки", "тренировок") + " на неделе")}
     <div class="btns" style="margin-bottom:12px"><button class="btn line sm" id="oneoff">${I.user} Разовая</button><button class="btn line sm" id="newbie" style="color:var(--amber-text)">${I.plus} Новичок</button></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg"><button class="${sched.view === "list" ? "on" : ""}" data-view="list">${I.list} Список</button><button class="${sched.view === "graph" ? "on" : ""}" data-view="graph">${I.cal18} График</button></div>
-      ${sched.view === "list" ? `<div class="seg"><button class="${sched.range === "upcoming" ? "on" : ""}" data-range="upcoming">Предстоящие</button><button class="${sched.range === "all" ? "on" : ""}" data-range="all">Все</button></div>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg"><button class="${sched.view === "graph" ? "on" : ""}" data-view="graph">${I.cal18} График</button><button class="${sched.view === "list" ? "on" : ""}" data-view="list">${I.list} Расписание</button></div>
+</div>
     <div id="sbody"></div>
     ${d.away && d.away.length ? `<div class="card warn" style="margin-top:14px;font-size:15px"><b class="amber">Нет в расписании:</b> ${d.away.map((c) => esc(c.name) + ` (${c.away_reason === "sick" ? "болеет" : "уехал"}${c.away_note ? ", " + esc(c.away_note) : ""})`).join(", ")}</div>` : ""}
   </div>${nav("schedule")}`;
-  if (sched.view === "list") renderList(d); else renderGraph(d);
-  $app.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { sched.view = b.dataset.view; storeSet("schedView", sched.view); sched.data = null; scheduleScreen(); });
-  $app.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { sched.range = b.dataset.range; scheduleScreen(); });
+  if (sched.view === "list") renderGraph(d); else renderWeek(d);
+  $app.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { sched.view = b.dataset.view; storeSet("schedView", sched.view); if (sched.view === "list") sched.day = state.today; sched.data = null; scheduleScreen(); });
   document.getElementById("oneoff").onclick = () => oneOffSheet(sched.day);
   document.getElementById("newbie").onclick = () => newbieSheet(sched.day, null);
 }
@@ -685,12 +683,29 @@ function slotCard(t, withTime = true) {
     ${t.people.map(personRow).join("")}${t.cancelled.map(cancelRow).join("")}
 </div>`;
 }
-function renderList(d) {
-  const byDay = new Map();
-  for (const t of d.trainings) { if (!t.people.length && !t.cancelled.length) continue; byDay.set(t.day, [...(byDay.get(t.day) || []), t]); }
-  const days = [...byDay.keys()].sort();
-  document.getElementById("sbody").innerHTML = days.length ? days.map((day) => `<div class="dateline"><span>${esc(day === state.today ? "Сегодня · " + shortDay(day) : humanDay(day))}</span></div><div class="stack">${byDay.get(day).map((t) => slotCard(t)).join("")}</div>`).join("") : '<div class="card empty">Тренировок нет</div>';
-  bindSlots();
+// Permanent week: weekday tabs and hourly slots with the clients who come every week at that time.
+function renderWeek(d) {
+  const W = d.week;
+  if (!sched.wd) sched.wd = weekdayOf(state.today);
+  const wd = sched.wd;
+  const tabs = [1, 2, 3, 4, 5, 6, 7].map((w) => {
+    const n = W.rules.filter((r) => r.weekday === w).length;
+    return `<button class="day ${w === wd ? "on" : ""}" data-wd="${w}">${DOW_SHORT[w]}<b>${n || "–"}</b><i style="background:transparent"></i></button>`;
+  });
+  const rules = W.rules.filter((r) => r.weekday === wd);
+  const wh = (W.work_hours && W.work_hours[String(wd)]) || [];
+  const times = [...new Set([...wh, ...rules.map((r) => r.time)])].sort();
+  const busy = [...new Set(rules.map((r) => r.time))];
+  let next = state.today; while (weekdayOf(next) !== wd) next = addDays(next, 1);
+  document.getElementById("sbody").innerHTML = `<div class="days">${tabs.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(DOW_LONG[wd])} · каждую неделю</div>
+    <div class="tl">${times.length ? times.map((time) => {
+      const ppl = rules.filter((r) => r.time === time).sort((a, z) => a.name.localeCompare(z.name));
+      if (ppl.length) return `<div class="tm">${time}</div><div><div class="slot ${ppl.length > 1 ? "group" : ""}">${ppl.length > 1 ? `<div class="gh">${I.bolt} Совместная тренировка</div>` : ""}${ppl.map((r) => `<a class="pers" href="#/client/${r.client_id}"><span class="dot ${r.away ? "" : "g"}"></span><span class="n"><span class="nm">${esc(r.name)}</span>${r.away ? `<span class="tags"><span class="badge warn">${r.away_reason === "sick" ? "болеет" : "отсутствует"}</span></span>` : ""}</span></a>`).join("")}</div></div>`;
+      if (clashes(time, busy)) return "";
+      return `<div class="tm">${time}</div><button class="free" data-wfree="${next}|${time}"><span>свободно</span></button>`;
+    }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
+  document.querySelectorAll("[data-wd]").forEach((b) => b.onclick = () => { sched.wd = Number(b.dataset.wd); renderWeek(d); });
+  document.querySelectorAll("[data-wfree]").forEach((b) => b.onclick = () => { const [day, time] = b.dataset.wfree.split("|"); addToSlotSheet(day, time, true); });
 }
 function renderGraph(d) {
   const day = sched.day, monday = d.from;
@@ -756,7 +771,7 @@ function slotActionSheet(day, time) {
   sh.querySelector('[data-a="client"]').onclick = () => addToSlotSheet(day, time);
   sh.querySelector('[data-a="newbie"]').onclick = () => newbieSheet(day, time);
 }
-async function addToSlotSheet(day, time) {
+async function addToSlotSheet(day, time, weeklyDefault = false) {
   const data = await run(() => getClients(true));
   if (!data) return;
   const slot = sched.data && sched.data.trainings.find((t) => t.day === day && t.time === time);
@@ -764,10 +779,10 @@ async function addToSlotSheet(day, time) {
   const max = (sched.data && sched.data.group_max) || 3;
   if (inSlot.size >= max) return toast(`В это время уже ${inSlot.size} из ${max} — группа заполнена`);
   const list = data.clients.filter((c) => c.tariff !== "online" && !c.away && !inSlot.has(c.id));
-  let picked = null, weekly = false;
+  let picked = null, weekly = weeklyDefault;
   const sh = openSheet(`${sheetHead(`${shortDay(day)}, ${time}`)}<div class="muted" style="font-size:14px">Выберите клиента</div>
     <div class="chips wrap" style="margin-top:10px" id="pick">${list.map((c) => `<button class="chip" data-id="${c.id}">${esc(c.name)}</button>`).join("") || '<span class="muted">Клиентов пока нет</span>'}</div>
-    <div class="card flat" style="margin-top:14px"><button class="switch-row" id="weekly"><span class="grow"><b>Каждую неделю</b><span class="muted" style="font-size:13px">Постоянное время: ${esc(DOW_LONG[weekdayOf(day)].toLowerCase())}, ${time}</span></span><span class="switch" id="wsw"></span></button></div>
+    <div class="card flat" style="margin-top:14px"><button class="switch-row" id="weekly"><span class="grow"><b>Каждую неделю</b><span class="muted" style="font-size:13px">Постоянное время: ${esc(DOW_LONG[weekdayOf(day)].toLowerCase())}, ${time}</span></span><span class="switch ${weekly ? "on" : ""}" id="wsw"></span></button></div>
     <button class="btn block" style="margin-top:14px" id="save" disabled>Записать</button>`);
   sh.querySelectorAll("#pick [data-id]").forEach((b) => b.onclick = () => { picked = Number(b.dataset.id); sh.querySelectorAll("#pick .chip").forEach((x) => x.classList.toggle("on", x === b)); sh.querySelector("#save").disabled = false; });
   sh.querySelector("#weekly").onclick = () => { weekly = !weekly; sh.querySelector("#wsw").classList.toggle("on", weekly); };

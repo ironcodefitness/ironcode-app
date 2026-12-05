@@ -642,6 +642,16 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       return { today, from, to, trainings, work_hours: s.work_hours, group_max: s.group_max, away };
     }
 
+    case "week_rules": {
+      // The permanent weekly schedule (template): who trains on which weekday and time.
+      const rows = await q(db.from("schedule_rules").select("client_id, weekday, time, clients!inner(name, status, away, away_reason, is_self)")
+        .eq("clients.status", "active").eq("clients.is_self", false));
+      return {
+        rules: rows.map((r: any) => ({ client_id: r.client_id, name: r.clients.name, weekday: r.weekday, time: r.time, away: r.clients.away, away_reason: r.clients.away_reason })),
+        work_hours: s.work_hours, group_max: s.group_max,
+      };
+    }
+
     case "today": {
       const clients = await q(db.from("clients").select("*").neq("status", "archived").eq("is_self", false));
       const pu = await paidUntilMap();

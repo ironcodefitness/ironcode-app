@@ -338,3 +338,6 @@ html.standalone .ptr { top: calc(env(safe-area-inset-top, 0px) - 44px); }
 .cd.today { box-shadow: inset 0 0 0 1.5px var(--text); color: var(--text); }
 .cd.tr { background: var(--primary); color: #FFFFFF; }
 .cd.tr.no { background: var(--chip); color: var(--dim); text-decoration: line-through; }
+/* schedule: permanent week */
+a.pers { color: inherit; text-decoration: none; }
+button.free { font: inherit; cursor: pointer; }
