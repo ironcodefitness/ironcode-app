@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "48";
+const VERSION = "49";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -638,14 +638,24 @@ function rulesSheet(id, rules, done) {
 // =====================================================================
 // TRAINER: Schedule (list / graph)
 // =====================================================================
-const sched = { day: null, data: null, view: storeGet("schedView") || "graph", range: "upcoming" };
+const sched = { day: null, data: null, view: storeGet("schedView") || "graph", jump: true };
+// Today's date on this phone (the app may stay open for days without reloading).
+function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+// Opening «Расписание» from the bottom menu always starts at today and the current hour.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest('.nav a[href="#/schedule"]');
+  if (!a) return;
+  state.today = localToday();
+  sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true;
+  if (location.hash === "#/schedule") { e.preventDefault(); scheduleScreen(); }
+});
 async function loadWeek(day) {
   const monday = mondayOf(day);
   if (!sched.data || sched.data.from !== monday || sched.data.to !== addDays(monday, 6)) sched.data = await api("schedule", { from: monday, to: addDays(monday, 6) });
   return sched.data;
 }
 async function scheduleScreen() {
-  if (!sched.day) sched.day = state.today;
+  if (!sched.day) { state.today = localToday(); sched.day = state.today; }
   loading();
   let d;
   // «График» — the permanent week (who comes on which weekday); «Список» — the real dates with moves and cancellations.
@@ -724,11 +734,13 @@ function renderGraph(d) {
     <div class="days">${days.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
     <div class="tl">${times.length ? times.map((time) => {
       const t = tr.find((x) => x.time === time);
-      if (t && t.people.length) return `<div class="tm">${time}</div><div>${slotCard(t, false)}</div>`;
-      if (t && t.cancelled.length) return `<div class="tm">${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
-      return `<div class="tm">${time}</div><div class="free"><span>свободно</span></div>`;
+      const now = day === state.today && time.slice(0, 2) === String(new Date().getHours()).padStart(2, "0") ? ' id="nowslot"' : "";
+      if (t && t.people.length) return `<div class="tm"${now}>${time}</div><div>${slotCard(t, false)}</div>`;
+      if (t && t.cancelled.length) return `<div class="tm"${now}>${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
+      return `<div class="tm"${now}>${time}</div><div class="free"><span>свободно</span></div>`;
     }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
+  if (sched.jump) { sched.jump = false; const n = document.getElementById("nowslot"); if (n) setTimeout(() => n.scrollIntoView({ block: "center" }), 50); }
   document.querySelectorAll("[data-week]").forEach((b) => b.onclick = () => { sched.day = addDays(sched.day, Number(b.dataset.week)); scheduleScreen(); });
   bindSlots();
 }
