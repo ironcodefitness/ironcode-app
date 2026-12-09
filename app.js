@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "49";
+const VERSION = "50";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -957,9 +957,10 @@ function mountEditor(el, person, dayHint) {
       sh.querySelector('[data-a="del"]').onclick = async () => { closeSheet(); if (!(await confirmSheet(`Удалить систему «${pr.name}» со всеми весами?`, "Удалить"))) return; clearTimeout(E.timer); E.timer = null; if (await run(() => api("program_delete", { id: pr.id }), "Удалено")) { person.programs = person.programs.filter((p) => p.id !== pr.id); const nx = pick(); load(nx && nx.id); } };
     };
     const swap = el.querySelector("#swap");
-    if (swap) swap.onclick = () => {
+    if (swap) swap.onclick = async () => {
       const a = Number(el.querySelector("#sw1").value), b = Number(el.querySelector("#sw2").value);
       if (a === b) return toast("Выберите разные дни");
+      if (!(await confirmSheet(`Поменять местами ${DOW_SHORT[a]} и ${DOW_SHORT[b]}?`, "Да, поменять", false))) return;
       pr.exercises.forEach((x) => { const d = dayOf(x); if (d === a) x.day = b; else if (d === b) x.day = a; });
       save(); draw(); toast(`${DOW_SHORT[a]} и ${DOW_SHORT[b]} поменялись местами`);
     };
