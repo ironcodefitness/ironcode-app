@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "50";
+const VERSION = "51";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1061,7 +1061,7 @@ async function trainerScreen(tab) {
   if (tab === "program") {
     const w = await run(() => api("workout", { client_id: me.id }));
     if (!w) return;
-    w.people[0].days = [1, 2, 3, 4, 5, 6, 7];
+    w.people[0].days = [1, 3, 5]; // trainer's own training days: Mon, Wed, Fri
     const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
     document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
   } else {
