@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "52";
+const VERSION = "53";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -664,10 +664,35 @@ document.addEventListener("click", (e) => {
   sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true;
   if (location.hash === "#/schedule") { e.preventDefault(); scheduleScreen(); }
 });
+// Weeks fetched ahead so the arrows switch instantly. Cleared on every fresh load (after any change).
+const weekCache = new Map();
+async function fetchWeek(monday) { const w = await api("schedule", { from: monday, to: addDays(monday, 6) }); weekCache.set(monday, w); return w; }
 async function loadWeek(day) {
   const monday = mondayOf(day);
-  if (!sched.data || sched.data.from !== monday || sched.data.to !== addDays(monday, 6)) sched.data = await api("schedule", { from: monday, to: addDays(monday, 6) });
+  if (!sched.data || sched.data.from !== monday || sched.data.to !== addDays(monday, 6)) { weekCache.clear(); sched.data = await fetchWeek(monday); }
   return sched.data;
+}
+function prefetchWeeks(monday) {
+  for (const m of [addDays(monday, -7), addDays(monday, 7)]) if (!weekCache.has(m)) fetchWeek(m).catch(() => {});
+}
+function awayCard(d) {
+  return d.away && d.away.length ? `<div class="card warn" style="margin-top:14px;font-size:15px"><b class="amber">Нет в расписании:</b> ${d.away.map((c) => esc(c.name) + ` (${c.away_reason === "sick" ? "болеет" : "уехал"}${c.away_note ? ", " + esc(c.away_note) : ""})`).join(", ")}</div>` : "";
+}
+// Arrows: next / previous week without reloading the screen; the week slides in.
+let weekBusy = false;
+async function switchWeek(step) {
+  if (weekBusy) return;
+  weekBusy = true;
+  try {
+    const day = addDays(sched.day, step), monday = mondayOf(day);
+    let w = weekCache.get(monday);
+    if (!w) { try { w = await fetchWeek(monday); } catch (e) { toast(e.message || "Нет связи"); return; } }
+    sched.day = day; sched.data = w; sched.slide = step > 0 ? "r" : "l";
+    const sub = $app.querySelector(".title .sub");
+    if (sub) sub.textContent = plural(w.trainings.reduce((a, t) => a + t.people.length, 0), "тренировка", "тренировки", "тренировок") + " на неделе";
+    const ac = document.getElementById("awaybox"); if (ac) ac.innerHTML = awayCard(w);
+    renderGraph(w);
+  } finally { weekBusy = false; }
 }
 async function scheduleScreen() {
   if (!sched.day) { state.today = localToday(); sched.day = state.today; }
@@ -684,7 +709,7 @@ async function scheduleScreen() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg"><button class="${sched.view === "graph" ? "on" : ""}" data-view="graph">${I.cal18} График</button><button class="${sched.view === "list" ? "on" : ""}" data-view="list">${I.list} Расписание</button></div>
 </div>
     <div id="sbody"></div>
-    ${d.away && d.away.length ? `<div class="card warn" style="margin-top:14px;font-size:15px"><b class="amber">Нет в расписании:</b> ${d.away.map((c) => esc(c.name) + ` (${c.away_reason === "sick" ? "болеет" : "уехал"}${c.away_note ? ", " + esc(c.away_note) : ""})`).join(", ")}</div>` : ""}
+    <div id="awaybox">${awayCard(d)}</div>
   </div>${nav("schedule")}`;
   if (sched.view === "list") renderGraph(d); else renderWeek(d);
   $app.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { sched.view = b.dataset.view; storeSet("schedView", sched.view); if (sched.view === "list") sched.day = state.today; sched.data = null; scheduleScreen(); });
@@ -746,18 +771,20 @@ function renderGraph(d) {
   const end = addDays(monday, 6);
   const range = `${dayNum(monday)} ${MONTHS_GEN[Number(monday.slice(5, 7)) - 1].slice(0, 3)} – ${dayNum(end)} ${MONTHS_GEN[Number(end.slice(5, 7)) - 1].slice(0, 3)}`;
   document.getElementById("sbody").innerHTML = `<div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>${range}</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
-    <div class="days">${days.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
+    <div class="wk ${sched.slide ? "slide-" + sched.slide : ""}"><div class="days">${days.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
     <div class="tl">${times.length ? times.map((time) => {
       const t = tr.find((x) => x.time === time);
       const now = day === state.today && time.slice(0, 2) === String(new Date().getHours()).padStart(2, "0") ? ' id="nowslot"' : "";
       if (t && t.people.length) return `<div class="tm"${now}>${time}</div><div>${slotCard(t, false)}</div>`;
       if (t && t.cancelled.length) return `<div class="tm"${now}>${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
       return `<div class="tm"${now}>${time}</div><div class="free"><span>свободно</span></div>`;
-    }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div>`;
+    }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div></div>`;
+  sched.slide = null;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
   if (sched.jump) { sched.jump = false; const n = document.getElementById("nowslot"); if (n) setTimeout(() => n.scrollIntoView({ block: "center" }), 50); }
-  document.querySelectorAll("[data-week]").forEach((b) => b.onclick = () => { sched.day = addDays(sched.day, Number(b.dataset.week)); scheduleScreen(); });
+  document.querySelectorAll("[data-week]").forEach((b) => b.onclick = () => switchWeek(Number(b.dataset.week)));
   bindSlots();
+  prefetchWeeks(monday);
 }
 function bindSlots() {
   document.querySelectorAll("[data-restore]").forEach((b) => b.onclick = async () => { if (await run(() => api("restore", { pid: Number(b.dataset.restore) }), "Вернул в расписание")) { sched.data = null; scheduleScreen(); } });
