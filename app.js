@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "51";
+const VERSION = "52";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -350,7 +350,7 @@ async function todayScreen() {
   $app.innerHTML = `<div class="screen">
     <div class="topbar"><img class="logo" src="${LOGO}" alt=""><span class="brand">Iron Code</span></div>
     ${title("Главная", humanDay(d.today).toLowerCase())}
-    <div class="stats"><div class="stat"><b>${people.length}</b><span>Всего тренируются</span></div><div class="stat" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></div><div class="stat"><b>${d.stats.today}</b><span>Тренировок сегодня</span></div></div>
+    <div class="stats"><button type="button" class="stat" data-st="all"><b>${people.length}</b><span>Всего тренируются</span></button><button type="button" class="stat" data-st="paying" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></button><button type="button" class="stat" data-st="today"><b>${d.stats.today}</b><span>Тренировок сегодня</span></button></div>
     ${people.length ? `<div class="muted" style="font-size:14px;margin:10px 4px 0">Платят ${payingList.length} из ${people.length}${why ? ` · не платят: ${why}` : ""}</div>` : ""}
     ${d.newbies.length ? `<div class="sec"><h2>Новые клиенты <span class="count">${d.newbies.length}</span></h2></div><div class="list">${d.newbies.map((c) => `<a class="row" href="#/client/${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Заполнил анкету — укажите тариф и расписание</span></span><span class="chev">${I.right}</span></a>`).join("")}</div>` : ""}
     <div class="sec"><h2>Скоро продлевать ${d.renew.length ? `<span class="count">${d.renew.length}</span>` : ""}</h2></div>
@@ -358,6 +358,21 @@ async function todayScreen() {
     <div class="sec"><h2>Тренировки ${isToday ? "сегодня" : "завтра"}</h2></div>
     ${d.trainings.length ? `<div class="list">${tr}</div>` : `<div class="card empty">Тренировок нет</div>`}
   </div>${nav("today")}`;
+  // Tiles: tap to see who is behind the number.
+  const peopleSheet = (h, list, money) => {
+    const total = list.reduce((a, c) => a + (c.price || 0), 0);
+    const sh = openSheet(`<h2 style="font-size:20px">${esc(h)} · ${list.length}</h2>
+      <div class="list" style="margin-top:12px;max-height:60vh;overflow:auto">${list.map((c) => `<a class="row" href="#/client/${c.id}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text || "")}</span></span>${money ? `<b>${c.price || 0} €</b>` : ""}</a>`).join("") || '<div class="row muted">Никого</div>'}</div>
+      ${money ? `<div style="display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin:14px 4px 0"><span>Итого</span><span class="green">${total} €</span></div>` : ""}`);
+    sh.querySelectorAll("a.row").forEach((a) => a.addEventListener("click", closeSheet));
+  };
+  $app.querySelector('[data-st="all"]').onclick = () => peopleSheet("Всего тренируются", people, false);
+  $app.querySelector('[data-st="paying"]').onclick = () => peopleSheet("Платят", payingList, true);
+  $app.querySelector('[data-st="today"]').onclick = () => {
+    state.today = localToday();
+    sched.view = "list"; storeSet("schedView", "list"); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true;
+    location.hash = "#/schedule";
+  };
 }
 
 // =====================================================================

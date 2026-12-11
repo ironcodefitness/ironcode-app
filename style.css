@@ -92,6 +92,7 @@ svg { flex-shrink: 0; }
 
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .stat { background: var(--card); border-radius: 20px; padding: 14px; box-shadow: var(--shadow); }
+button.stat { border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
 .stat b { display: block; font-size: 30px; font-weight: 800; line-height: 1; }
 .stat span { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.25; }
 
