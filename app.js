@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "60";
+const VERSION = "61";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -182,6 +182,25 @@ function openSheet(html) {
 }
 function closeSheet() { document.getElementById("sheet-root").innerHTML = ""; }
 function sheetHead(t) { return `<div class="sh-h"><h2>${esc(t)}</h2><button class="icon" data-close aria-label="Закрыть">${I.x}</button></div>`; }
+// Away dates: from (default today) and until (empty = until returned by hand).
+function awaySheet(t) {
+  return new Promise((resolve) => {
+    const today = localToday();
+    const sh = openSheet(`${sheetHead(t)}
+      <label class="muted" style="display:block;font-size:14px;margin:4px 2px 6px">С какого числа</label><input class="input" type="date" id="af" value="${today}" min="${today}">
+      <label class="muted" style="display:block;font-size:14px;margin:14px 2px 6px">По какое число</label><input class="input" type="date" id="au" min="${today}">
+      <div class="muted" style="font-size:13px;line-height:1.4;margin:8px 2px 0">Если не знаете — оставьте пустым, вернёте вручную.</div>
+      <button class="btn block" style="margin-top:16px" data-a="yes">Отметить</button>`);
+    const af = sh.querySelector("#af"), au = sh.querySelector("#au");
+    af.onchange = () => { au.min = af.value || today; if (au.value && au.value < au.min) au.value = au.min; };
+    sh.querySelector("[data-close]").onclick = () => { closeSheet(); resolve(null); };
+    sh.querySelector('[data-a="yes"]').onclick = () => {
+      const from = af.value || today, until = au.value || null;
+      if (until && until < from) return toast("Дата окончания раньше начала");
+      closeSheet(); resolve({ from, until });
+    };
+  });
+}
 function confirmSheet(text, yes = "Да", danger = true) {
   return new Promise((resolve) => {
     const sh = openSheet(`<h2 style="font-size:20px;line-height:1.3">${esc(text)}</h2><div class="btns" style="margin-top:18px"><button class="btn soft" data-a="no">Нет</button><button class="btn ${danger ? "danger" : ""}" data-a="yes">${esc(yes)}</button></div>`);
@@ -534,8 +553,9 @@ async function clientCard(id, tab, quiet) {
       <a class="btn soft sm" href="#/preview/${c.id}">${I.eye} Превью</a></div></div>`;
   const status = `<div class="card" style="margin-top:10px"><b style="font-size:17px">Статус клиента</b>
     <div class="muted" style="font-size:14px;line-height:1.4;margin-top:4px">Болеет или уехал — его тренировки убираются из расписания. Когда вернётся, нажмите ещё раз.</div>
-    <div class="status3" style="grid-template-columns:1fr 1fr"><button class="sbtn ${c.away && d.away_reason === "sick" ? "on" : ""}" data-away="sick">${I.thermo}Болеет</button>
-      <button class="sbtn ${c.away && d.away_reason !== "sick" ? "on" : ""}" data-away="away">${I.plane}Отсутствует</button></div></div>`;
+    <div class="status3" style="grid-template-columns:1fr 1fr"><button class="sbtn ${(c.away || d.away_until) && d.away_reason === "sick" ? "on" : ""}" data-away="sick">${I.thermo}Болеет</button>
+      <button class="sbtn ${(c.away || d.away_until) && d.away_reason !== "sick" ? "on" : ""}" data-away="away">${I.plane}Отсутствует</button></div>
+    ${(c.away || d.away_until) && c.away_note ? `<div class="amber" style="font-size:15px;font-weight:700;margin-top:10px">${d.away_reason === "sick" ? "Болеет" : "Отсутствует"} ${esc(c.away_note)}</div>` : ""}</div>`;
   const pin = d.note_pin ? `<div class="pin" style="margin-top:10px">${I.pin}<span class="txt"><b>${esc(d.note_pin)}</b>${d.note_pin_at ? `<br><span class="muted" style="font-size:13px">${dateShort(d.note_pin_at + "T12:00:00")}</span>` : ""}</span><button class="icon" style="background:none;width:30px;height:30px" id="pin-edit" aria-label="Изменить пометку">${I.pen}</button></div>`
     : `<button class="card" id="pin-edit" style="margin-top:10px;width:100%;border:none;display:flex;align-items:center;gap:10px;color:var(--amber-text);font-weight:700;font-size:16px">${I.pin} Добавить пометку</button>`;
   const tabs = `<div class="tabs"><button class="${tab === "profile" ? "on" : ""}" data-tab="profile">${I.user} Профиль</button><button class="${tab === "schedule" ? "on" : ""}" data-tab="schedule">${I.cal18} Расписание</button><button class="${tab === "progress" ? "on" : ""}" data-tab="progress">${I.trend} Прогресс</button></div>`;
@@ -576,10 +596,11 @@ async function clientCard(id, tab, quiet) {
   $app.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { location.hash = `#/client/${id}?tab=${b.dataset.tab}`; });
   $app.querySelectorAll("[data-away]").forEach((b) => b.onclick = async () => {
     const reason = b.dataset.away;
-    const same = c.away && ((reason === "sick") === (d.away_reason === "sick"));
+    const same = (c.away || d.away_until) && ((reason === "sick") === (d.away_reason === "sick"));
     if (same) { if (await run(() => api("away_set", { id, away: false }), "Клиент вернулся в расписание")) reload(); return; }
-    const note = await promptSheet(reason === "sick" ? "Болеет — до какого числа?" : "Отсутствует — до какого числа?", "", "Например: до 14 декабря (можно пусто)", "Отметить");
-    if (await run(() => api("away_set", { id, away: true, reason, note }), "Отмечено — клиент убран из расписания")) reload();
+    const r = await awaySheet(reason === "sick" ? "Болеет" : "Отсутствует");
+    if (!r) return;
+    if (await run(() => api("away_set", { id, away: true, reason, from: r.from, until: r.until }), "Отмечено — клиент убран из расписания")) reload();
   });
   document.getElementById("pin-edit").onclick = () => {
     const sh = openSheet(`${sheetHead("Пометка")}<textarea class="input" id="pt" rows="3" placeholder="Например: колено болит, без приседа">${esc(d.note_pin || "")}</textarea>

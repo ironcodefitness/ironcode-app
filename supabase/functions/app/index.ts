@@ -191,22 +191,33 @@ async function getOrCreateTraining(day: string, time: string) {
 // so a cancelled or moved training stays cancelled/moved.
 async function ensureSchedule(onlyClientId?: number) {
   const today = madridNow().date;
-  let rq = db.from("schedule_rules").select("client_id, weekday, time, valid_from, clients!inner(status, away, tariff)")
-    .eq("clients.status", "active").eq("clients.away", false).neq("clients.tariff", "online");
+  let rq = db.from("schedule_rules").select("client_id, weekday, time, valid_from, clients!inner(status, away, away_from, away_until, tariff)")
+    .eq("clients.status", "active").neq("clients.tariff", "online");
   if (onlyClientId) rq = rq.eq("client_id", onlyClientId);
   const rules = await q(rq);
   for (let i = 0; i < 28; i++) {
     const day = addDays(today, i);
     const wd = weekdayOf(day);
     for (const r of rules.filter((r: any) => r.weekday === wd && (!r.valid_from || r.valid_from <= day))) {
+      const c = r.clients;
+      if (c.away && !c.away_until) continue; // away with no end date: nothing is planned until the trainer returns them
+      const off = inAway(c, day);
       const tid = await getOrCreateTraining(day, r.time);
       await db.from("participations").upsert(
-        { training_id: tid, client_id: r.client_id, status: "planned", source: "rule" },
+        { training_id: tid, client_id: r.client_id, status: off ? "away" : "planned", source: "rule" },
         { onConflict: "training_id,client_id", ignoreDuplicates: true },
       );
     }
   }
 }
+
+// Is this day inside the client's away dates?
+function inAway(c: any, day: string) {
+  return !!(c.away_until && day <= c.away_until && (!c.away_from || day >= c.away_from));
+}
+const MON_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+function dShort(d: string) { return `${Number(d.slice(8, 10))} ${MON_SHORT[Number(d.slice(5, 7)) - 1]}`; }
+function awayNote(from: string, until: string) { return `с ${dShort(from)} по ${dShort(until)}`; }
 
 // Remove future rule-made trainings that no longer match the client's rules.
 async function pruneFuture(clientId: number, fromDay?: string) {
@@ -281,6 +292,21 @@ async function runCron() {
   const today = now.date;
   const tomorrow = addDays(today, 1);
 
+  // Away periods: switch on when they start, end the day after the last day.
+  const awayDated = await q(db.from("clients").select("id, name, away, away_from, away_until").not("away_until", "is", null).eq("status", "active"));
+  for (const c of awayDated as any[]) {
+    if (c.away_until < today) {
+      await q(db.from("clients").update({ away: false, away_from: null, away_until: null, away_note: null, away_reason: null }).eq("id", c.id));
+      const back = await q(db.from("participations").select("id, trainings!inner(day)").eq("client_id", c.id).eq("status", "away").gte("trainings.day", today));
+      if (back.length) await q(db.from("participations").update({ status: "planned" }).in("id", back.map((p: any) => p.id)));
+    } else if (!c.away && (!c.away_from || c.away_from <= today)) {
+      await q(db.from("clients").update({ away: true }).eq("id", c.id));
+    }
+    if (c.away_until === today && now.hour >= 9 && (await once(`awayend:${c.id}:${today}`))) {
+      await sendToTrainer(`${c.name} — сегодня последний день отсутствия. С завтрашнего дня снова в расписании.`, { reply_markup: appButton(s, "Открыть расписание") });
+    }
+  }
+
   if (await once(`schedule:${today}:${now.hour}`)) await ensureSchedule();
 
   // Trainings that have passed (1 hour after start) become "done"; packs are counted down.
@@ -302,7 +328,7 @@ async function runCron() {
   const listFor = async (day: string) =>
     (await q(db.from("participations")
       .select("id, attendance, client_id, trainings!inner(day, time), clients!inner(*)")
-      .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.away", false).eq("clients.is_self", false)))
+      .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.is_self", false)))
       .sort((a: any, b: any) => a.trainings.time.localeCompare(b.trainings.time));
 
   // Morning: "today" reminders with the payment note.
@@ -638,7 +664,9 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
             .map((p: any) => ({ pid: p.id, client_id: p.client_id, name: p.clients?.name, by_client: p.attendance === "no" })),
         };
       });
-      const away = await q(db.from("clients").select("id, name, away_note, away_reason").eq("away", true).eq("status", "active").eq("is_self", false));
+      const away = (await q(db.from("clients").select("id, name, away, away_from, away_until, away_note, away_reason").eq("status", "active").eq("is_self", false)
+        .or(`away.eq.true,and(away_until.gte.${from},away_from.lte.${to})`)))
+        .map((c: any) => ({ id: c.id, name: c.name, away_note: c.away_note, away_reason: c.away_reason }));
       return { today, from, to, trainings, work_hours: s.work_hours, group_max: s.group_max, away };
     }
 
@@ -824,7 +852,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         pay_state: payState(c, (await paidUntilMap([c.id])).get(c.id), today),
         paid_until: (await paidUntilMap([c.id])).get(c.id) ?? null,
         history: (await clientTrainings(c.id, addDays(today, -60), addDays(today, -1), ["done", "missed"])).reverse().slice(0, 12),
-        tg_id: c.tg_id, tg_username: c.tg_username, note_pin: c.note_pin, note_pin_at: c.note_pin_at, away_reason: c.away_reason, last_seen_at: c.last_seen_at, bot_link: s.bot_username ? `https://t.me/${s.bot_username}` : null,
+        tg_id: c.tg_id, tg_username: c.tg_username, note_pin: c.note_pin, note_pin_at: c.note_pin_at, away_reason: c.away_reason, away_from: c.away_from, away_until: c.away_until, last_seen_at: c.last_seen_at, bot_link: s.bot_username ? `https://t.me/${s.bot_username}` : null,
         form: { done: c.form_done, phone: c.phone, age: c.age, height_weight: c.height_weight, goal: c.goal, experience: c.experience, health: c.health, meds: c.meds, nutrition_interest: c.nutrition_interest, rules_accepted_at: c.rules_accepted_at },
       };
     }
@@ -866,8 +894,24 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "away_set": {
       const cid = Number(b.id);
+      const reason = b.reason === "sick" ? "sick" : "away";
+      const isDate = (x: any) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+      if (b.away && isDate(b.until)) {
+        // Away for a set period: hidden from the schedule only on those days, back automatically after.
+        const from = isDate(b.from) && b.from > today ? b.from : today;
+        if (b.until < from) fail(400, "Дата окончания раньше начала");
+        await q(db.from("clients").update({ away: from <= today, away_from: from, away_until: b.until, away_reason: reason, away_note: awayNote(from, b.until) }).eq("id", cid));
+        const parts = await q(db.from("participations").select("id, status, trainings!inner(day)").eq("client_id", cid)
+          .in("status", ["planned", "away"]).gte("trainings.day", today));
+        const toAway = parts.filter((p: any) => p.status === "planned" && p.trainings.day >= from && p.trainings.day <= b.until).map((p: any) => p.id);
+        const toBack = parts.filter((p: any) => p.status === "away" && (p.trainings.day < from || p.trainings.day > b.until)).map((p: any) => p.id);
+        if (toAway.length) await q(db.from("participations").update({ status: "away" }).in("id", toAway));
+        if (toBack.length) await q(db.from("participations").update({ status: "planned" }).in("id", toBack));
+        await ensureSchedule(cid);
+        return { ok: true };
+      }
       const away = !!b.away;
-      await q(db.from("clients").update({ away, away_note: away ? (b.note ?? null) : null, away_reason: away ? (b.reason === "sick" ? "sick" : "away") : null }).eq("id", cid));
+      await q(db.from("clients").update({ away, away_from: null, away_until: null, away_note: away ? (b.note ?? null) : null, away_reason: away ? reason : null }).eq("id", cid));
       const parts = await q(db.from("participations").select("id, trainings!inner(day)").eq("client_id", cid)
         .eq("status", away ? "planned" : "away").gte("trainings.day", today));
       if (parts.length) await q(db.from("participations").update({ status: away ? "away" : "planned" }).in("id", parts.map((p: any) => p.id)));
