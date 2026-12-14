@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "53";
+const VERSION = "54";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1098,14 +1098,13 @@ async function trainerScreen(tab) {
   if (!me) return;
   $app.innerHTML = `<div class="screen">${title("Мои тренировки", "Ваша программа и рост весов")}
     <div class="seg full" style="margin-bottom:12px"><button class="${tab === "program" ? "on" : ""}" data-t="program">Программа</button><button class="${tab === "progress" ? "on" : ""}" data-t="progress">Прогресс</button></div>
-    <div id="pe"></div>${tab === "program" ? '<button class="btn block" style="margin-top:16px" id="log">Записать тренировку</button>' : ""}</div>${nav("trainer")}`;
+    <div id="pe"></div></div>${nav("trainer")}`;
   $app.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { location.hash = `#/trainer?tab=${b.dataset.t}`; });
   if (tab === "program") {
     const w = await run(() => api("workout", { client_id: me.id }));
     if (!w) return;
     w.people[0].days = [1, 3, 5]; // trainer's own training days: Mon, Wed, Fri
-    const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
-    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
+    mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
   } else {
     const pg = await run(() => api("progress", { client_id: me.id }));
     if (!pg) return;
