@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "55";
+const VERSION = "56";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -312,7 +312,7 @@ function route() {
     case "move": return moveScreen(Number(a));
     case "weights": return weightsScreen(a ? Number(a) : null);
     case "workout": return workoutScreen(Number(a));
-    case "trainer": return trainerScreen();
+    case "trainer": return trainerScreen(qs.get("tab") || "program");
     case "payments": return paymentsScreen(a);
     case "notes": return notesScreen();
     case "broadcast": return broadcastScreen(a);
@@ -1092,16 +1092,33 @@ async function workoutScreen(tid) {
 // =====================================================================
 // TRAINER: own training
 // =====================================================================
-async function trainerScreen() {
+async function trainerScreen(tab) {
   loading();
   const me = await run(() => api("self"));
   if (!me) return;
-  $app.innerHTML = `<div class="screen">${title("Мои тренировки", "Ваша программа")}
-    <div id="pe"></div></div>${nav("trainer")}`;
-  const w = await run(() => api("workout", { client_id: me.id }));
-  if (!w) return;
-  w.people[0].days = [1, 3, 5]; // trainer's own training days: Mon, Wed, Fri
-  mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
+  $app.innerHTML = `<div class="screen">${title("Мои тренировки", "Ваша программа и рост весов")}
+    <div class="seg full" style="margin-bottom:12px"><button class="${tab === "program" ? "on" : ""}" data-t="program">Программа</button><button class="${tab === "progress" ? "on" : ""}" data-t="progress">Прогресс</button></div>
+    <div id="pe"></div>${tab === "program" ? '<button class="btn block" style="margin-top:16px" id="log">Записать тренировку</button>' : ""}</div>${nav("trainer")}`;
+  $app.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { location.hash = `#/trainer?tab=${b.dataset.t}`; });
+  if (tab === "program") {
+    const w = await run(() => api("workout", { client_id: me.id }));
+    if (!w) return;
+    w.people[0].days = [1, 3, 5]; // trainer's own training days: Mon, Wed, Fri
+    const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
+    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
+  } else {
+    const pg = await run(() => api("progress", { client_id: me.id }));
+    if (!pg) return;
+    document.getElementById("pe").innerHTML = pg.exercises.length ? `<div class="stack">${pg.exercises.map((e) => {
+      const pts = e.points, ws = pts.map((p) => p.w), min = Math.min(...ws), max = Math.max(...ws), first = ws[0], last = ws[ws.length - 1];
+      const W = 300, H = 60, xs = (i) => pts.length > 1 ? (i / (pts.length - 1)) * (W - 10) + 5 : W / 2, ys = (v) => max === min ? H / 2 : H - 6 - ((v - min) / (max - min)) * (H - 12);
+      const path = pts.map((p, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ys(p.w).toFixed(1)}`).join(" ");
+      const diff = Math.round((last - first) * 10) / 10;
+      return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:17px">${esc(e.name)}</b><span class="${diff >= 0 ? "green" : "red"}" style="font-weight:800;white-space:nowrap">${last} кг${diff ? ` (${diff > 0 ? "+" : ""}${diff})` : ""}</span></div>
+        <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Рост веса: ${esc(e.name)}"><path d="${path}" fill="none" stroke="#4A8414" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+        <div class="muted" style="font-size:13px;display:flex;justify-content:space-between"><span>${dateShort(pts[0].day + "T12:00:00")} · ${first} кг</span><span>${pts.length} трен.</span></div></div>`;
+    }).join("")}</div>` : `<div class="card empty" style="line-height:1.5">Прогресс появится после первой записанной тренировки.<br><br>Откройте «Программу», впишите веса и нажмите «Записать тренировку».</div>`;
+  }
 }
 
 // =====================================================================
