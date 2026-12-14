@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "57";
+const VERSION = "58";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -27,8 +27,57 @@ function storeGet(k) { try { return localStorage.getItem(k); } catch { return nu
 function storeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 
 // Requests that only read data: safe to repeat if the connection drops.
-const READ_ACTIONS = new Set(["me", "home", "today", "schedule", "clients", "client_get", "payments", "tariff_stats", "notes_all", "rules", "program_get", "progress", "workout", "preview", "self", "login_poll"]);
+const READ_ACTIONS = new Set(["me", "home", "today", "schedule", "week_rules", "clients", "client_get", "payments", "tariff_stats", "notes_all", "rules", "program_get", "progress", "workout", "preview", "self", "login_poll"]);
+// Screens open instantly from the last loaded data; fresh data is fetched in the background
+// and the screen is quietly redrawn only if something changed. Any change (save, mark, pay…) clears it.
+const NO_CACHE = new Set(["me", "login_poll", "preview"]);
+const EDIT_PAGES = new Set(["weights", "trainer", "workout"]); // never redrawn under the user's fingers
+const apiCache = new Map();
+let cacheGen = 0;
+function clearApiCache() { apiCache.clear(); cacheGen++; }
+function pageOfHash() { return location.hash.replace(/^#\//, "").split(/[/?]/)[0]; }
 async function api(action, data = {}) {
+  const key = READ_ACTIONS.has(action) && !NO_CACHE.has(action) ? action + JSON.stringify(data) : null;
+  if (!key) { if (!READ_ACTIONS.has(action)) clearApiCache(); return apiNet(action, data).finally(() => { if (!READ_ACTIONS.has(action)) clearApiCache(); }); }
+  const hit = apiCache.get(key);
+  if (hit) {
+    if (Date.now() - hit.at > 3000 && !hit.busy) revalidate(key, action, data, hit);
+    return JSON.parse(hit.json);
+  }
+  const gen = cacheGen;
+  const json = await apiNet(action, data);
+  if (gen === cacheGen) apiCache.set(key, { json: JSON.stringify(json), at: Date.now() });
+  return json;
+}
+async function revalidate(key, action, data, hit) {
+  hit.busy = true;
+  const gen = cacheGen, hash = location.hash;
+  try {
+    const fresh = JSON.stringify(await apiNet(action, data));
+    if (gen !== cacheGen) return;
+    const changed = fresh !== hit.json;
+    apiCache.set(key, { json: fresh, at: Date.now() });
+    if (changed && location.hash === hash && !EDIT_PAGES.has(pageOfHash()) && !document.querySelector(".overlay")
+      && !document.body.classList.contains("typing") && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) quietRoute();
+  } catch {} finally { hit.busy = false; }
+}
+// Redraw the current screen in place: no spinner, same scroll position.
+let quiet = false;
+function quietRoute() {
+  const y = STANDALONE ? $app.scrollTop : window.scrollY;
+  if (pageOfHash() === "schedule" && typeof sched !== "undefined") sched.data = null;
+  quiet = true;
+  try { route(); } finally { quiet = false; }
+  setTimeout(() => setScrollY(y), 0);
+}
+// Load the main sections in the background so the first tap on each is instant too.
+function prefetchMain() {
+  if (!state.me || state.me.role !== "trainer") return;
+  const m = mondayOf(localToday());
+  for (const [a, d] of [["today", {}], ["clients", {}], ["week_rules", {}], ["schedule", { from: m, to: addDays(m, 6) }]]) api(a, d).catch(() => {});
+  api("self").then((me) => api("workout", { client_id: me.id })).catch(() => {});
+}
+async function apiNet(action, data = {}) {
   const headers = { "Content-Type": "application/json" };
   const sess = storeGet("session");
   if (sess) headers["x-session"] = sess;
@@ -113,7 +162,7 @@ const I = {
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/>', 16), chat: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 20),
 };
 
-function loading() { $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
+function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
 function nav(active) {
   const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
   const moreOn = ["payments", "notes", "broadcast", "settings"].includes(active);
@@ -229,6 +278,7 @@ async function boot() {
   }
   if (!location.hash || location.hash === "#/") location.hash = state.me.role === "trainer" ? "#/today" : "#/home";
   route();
+  setTimeout(prefetchMain, 1500);
 }
 window.boot = boot;
 window.addEventListener("hashchange", () => { closeSheet(); route(); });
@@ -273,6 +323,7 @@ async function refreshAll() {
   } catch {}
   if (document.querySelector(".overlay") || document.body.classList.contains("typing")) return;
   if (!TG && !storeGet("session")) return boot();
+  clearApiCache();
   try { state.me = await api("me"); state.today = state.me.today || state.today; }
   catch (e) { if (e.auth) return boot(); toast(e.message); return; }
   const y = pageScrollY();
@@ -298,7 +349,7 @@ function route() {
   const [path, query] = location.hash.replace(/^#\//, "").split("?");
   const [page, a] = path.split("/");
   const qs = new URLSearchParams(query || "");
-  scrollToTop();
+  if (!quiet) scrollToTop();
   if (state.me.role === "guest") return renderGuest();
   if (state.me.role === "client") {
     if (!state.me.form_done) return onboardingScreen();
