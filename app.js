@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "58";
+const VERSION = "59";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1109,15 +1109,23 @@ async function weightsScreen(cid) {
   if (!list.some((c) => c.id === sel)) sel = list[0] ? list[0].id : 0;
   if (sel) storeSet("wClient", sel);
   const cur = list.find((c) => c.id === sel);
+  const wtab = storeGet("wTab") === "progress" ? "progress" : "program";
   const short = (n) => { const p = n.split(" "); return p[0] + (p[1] && /^[A-Za-zА-Яа-яЁё]/.test(p[1]) ? " " + p[1][0] + "." : ""); };
   $app.innerHTML = `<div class="screen">${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
-    ${cur ? `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--lime)">${esc(cur.schedule_text)}</span>` : ""}</a><div id="pe"></div>` : '<div class="card empty">Клиентов пока нет</div>'}</div>${nav("weights")}`;
+    ${cur ? `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--lime)">${esc(cur.schedule_text)}</span>` : ""}</a>
+    <div class="seg full" style="margin:10px 0 12px"><button class="${wtab === "program" ? "on" : ""}" data-wt="program">Веса</button><button class="${wtab === "progress" ? "on" : ""}" data-wt="progress">Прогресс</button></div><div id="pe"></div>` : '<div class="card empty">Клиентов пока нет</div>'}</div>${nav("weights")}`;
   document.getElementById("wq").oninput = (e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
   $app.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { location.hash = `#/weights/${b.dataset.c}`; });
   const on = $app.querySelector("#wchips .chip.on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
-  if (cur) { const w = await run(() => api("workout", { client_id: cur.id })); if (w) mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today)); }
+  // «Веса» / «Прогресс» stays as chosen while switching between clients at the top.
+  $app.querySelectorAll("[data-wt]").forEach((b) => b.onclick = () => { storeSet("wTab", b.dataset.wt); weightsScreen(sel); });
+  if (cur && wtab === "progress") {
+    const pg = await run(() => api("progress", { client_id: cur.id }));
+    const el = document.getElementById("pe");
+    if (pg && el) el.innerHTML = progressHtml(pg, "Прогресс появится после первой завершённой тренировки.<br><br>В «Расписании» откройте тренировку клиента, впишите веса и нажмите «Завершить тренировку».");
+  } else if (cur) { const w = await run(() => api("workout", { client_id: cur.id })); if (w) mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today)); }
 }
 
 // Group workout from the schedule
