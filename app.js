@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "56";
+const VERSION = "57";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -307,7 +307,7 @@ function route() {
   }
   switch (page) {
     case "clients": return clientsScreen();
-    case "client": return clientCard(Number(a), qs.get("tab") === "schedule" ? "schedule" : "profile");
+    case "client": return clientCard(Number(a), ["schedule", "progress"].includes(qs.get("tab")) ? qs.get("tab") : "profile");
     case "schedule": return scheduleScreen();
     case "move": return moveScreen(Number(a));
     case "weights": return weightsScreen(a ? Number(a) : null);
@@ -487,7 +487,7 @@ async function clientCard(id, tab, quiet) {
       <button class="sbtn ${c.away && d.away_reason !== "sick" ? "on" : ""}" data-away="away">${I.plane}Отсутствует</button></div></div>`;
   const pin = d.note_pin ? `<div class="pin" style="margin-top:10px">${I.pin}<span class="txt"><b>${esc(d.note_pin)}</b>${d.note_pin_at ? `<br><span class="muted" style="font-size:13px">${dateShort(d.note_pin_at + "T12:00:00")}</span>` : ""}</span><button class="icon" style="background:none;width:30px;height:30px" id="pin-edit" aria-label="Изменить пометку">${I.pen}</button></div>`
     : `<button class="card" id="pin-edit" style="margin-top:10px;width:100%;border:none;display:flex;align-items:center;gap:10px;color:var(--amber-text);font-weight:700;font-size:16px">${I.pin} Добавить пометку</button>`;
-  const tabs = `<div class="tabs"><button class="${tab === "profile" ? "on" : ""}" data-tab="profile">${I.user} Профиль</button><button class="${tab === "schedule" ? "on" : ""}" data-tab="schedule">${I.cal18} Расписание</button></div>`;
+  const tabs = `<div class="tabs"><button class="${tab === "profile" ? "on" : ""}" data-tab="profile">${I.user} Профиль</button><button class="${tab === "schedule" ? "on" : ""}" data-tab="schedule">${I.cal18} Расписание</button><button class="${tab === "progress" ? "on" : ""}" data-tab="progress">${I.trend} Прогресс</button></div>`;
   let body = "";
   if (tab === "profile") {
     const st = d.stats;
@@ -513,7 +513,12 @@ async function clientCard(id, tab, quiet) {
   } else {
     body = `<div id="pe"></div>`;
   }
+  if (tab === "progress") body = '<div id="cprog"></div>';
   $app.innerHTML = `<div class="screen">${topbar("#/clients")}${head}${status}${pin}${tabs}${body}</div>${nav("clients")}`;
+  if (tab === "progress") api("progress", { client_id: id }).then((pg) => {
+    const el = document.getElementById("cprog");
+    if (el) el.innerHTML = progressHtml(pg, "Прогресс появится после первой завершённой тренировки.<br><br>В «Расписании» откройте тренировку клиента, впишите веса и нажмите «Завершить тренировку».");
+  }).catch((e) => toast(e.message || "Нет связи"));
 
   document.getElementById("rename").onclick = async () => { const v = await promptSheet("Имя клиента", c.name); if (v && await run(() => api("client_update", { id, fields: { name: v } }), "Сохранено")) reload(); };
   const inv = document.getElementById("inv"); if (inv) inv.onclick = () => copyText(d.invite_link, "Ссылка скопирована — отправьте её клиенту");
@@ -540,7 +545,7 @@ async function clientCard(id, tab, quiet) {
     document.getElementById("archive").onclick = async () => { if (await confirmSheet(`Убрать ${c.name} из клиентов? Его тренировки пропадут из расписания.`, "Убрать") && await run(() => api("client_update", { id, fields: { status: "archived" } }), "Клиент убран")) location.hash = "#/clients"; };
   } else if (tab === "schedule") {
     const er = document.getElementById("edit-rules"); if (er) er.onclick = () => rulesSheet(id, d.rules, () => reload("schedule"));
-  } else {
+  } else if (document.getElementById("pe")) {
     const w = await run(() => api("workout", { client_id: id }));
     if (w) mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
   }
@@ -1089,6 +1094,20 @@ async function workoutScreen(tid) {
   draw();
 }
 
+// Weight growth per exercise: one small chart each (used for the trainer and for clients).
+function progressHtml(pg, empty) {
+  return pg.exercises.length ? `<div class="stack">${pg.exercises.map((e) => {
+      let best = -Infinity;
+      const pts = e.points.filter((p) => (p.w > best ? ((best = p.w), true) : false)), ws = pts.map((p) => p.w), min = Math.min(...ws), max = Math.max(...ws), first = ws[0], last = ws[ws.length - 1];
+      const W = 300, H = 60, xs = (i) => pts.length > 1 ? (i / (pts.length - 1)) * (W - 10) + 5 : W / 2, ys = (v) => max === min ? H / 2 : H - 6 - ((v - min) / (max - min)) * (H - 12);
+      const path = pts.map((p, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ys(p.w).toFixed(1)}`).join(" ");
+      const diff = Math.round((last - first) * 10) / 10;
+      return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:17px">${esc(e.name)}</b><span class="${diff >= 0 ? "green" : "red"}" style="font-weight:800;white-space:nowrap">${last} кг${diff ? ` (${diff > 0 ? "+" : ""}${diff})` : ""}</span></div>
+        <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Рекорды: ${esc(e.name)}"><path d="${path}" fill="none" stroke="#4A8414" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+        <div class="muted" style="font-size:13px;display:flex;justify-content:space-between"><span>${dateShort(pts[0].day + "T12:00:00")} · ${first} кг</span><span>рекорд · ${dateShort(pts[pts.length - 1].day + "T12:00:00")}</span></div></div>`;
+    }).join("")}</div>` : `<div class="card empty" style="line-height:1.5">${empty}</div>`;
+}
+
 // =====================================================================
 // TRAINER: own training
 // =====================================================================
@@ -1109,15 +1128,7 @@ async function trainerScreen(tab) {
   } else {
     const pg = await run(() => api("progress", { client_id: me.id }));
     if (!pg) return;
-    document.getElementById("pe").innerHTML = pg.exercises.length ? `<div class="stack">${pg.exercises.map((e) => {
-      const pts = e.points, ws = pts.map((p) => p.w), min = Math.min(...ws), max = Math.max(...ws), first = ws[0], last = ws[ws.length - 1];
-      const W = 300, H = 60, xs = (i) => pts.length > 1 ? (i / (pts.length - 1)) * (W - 10) + 5 : W / 2, ys = (v) => max === min ? H / 2 : H - 6 - ((v - min) / (max - min)) * (H - 12);
-      const path = pts.map((p, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ys(p.w).toFixed(1)}`).join(" ");
-      const diff = Math.round((last - first) * 10) / 10;
-      return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:17px">${esc(e.name)}</b><span class="${diff >= 0 ? "green" : "red"}" style="font-weight:800;white-space:nowrap">${last} кг${diff ? ` (${diff > 0 ? "+" : ""}${diff})` : ""}</span></div>
-        <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Рост веса: ${esc(e.name)}"><path d="${path}" fill="none" stroke="#4A8414" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
-        <div class="muted" style="font-size:13px;display:flex;justify-content:space-between"><span>${dateShort(pts[0].day + "T12:00:00")} · ${first} кг</span><span>${pts.length} трен.</span></div></div>`;
-    }).join("")}</div>` : `<div class="card empty" style="line-height:1.5">Прогресс появится после первой записанной тренировки.<br><br>Откройте «Программу», впишите веса и нажмите «Записать тренировку».</div>`;
+    document.getElementById("pe").innerHTML = progressHtml(pg, "Прогресс появится после первой записанной тренировки.<br><br>Откройте «Программу», впишите веса и нажмите «Записать тренировку».");
   }
 }
 
