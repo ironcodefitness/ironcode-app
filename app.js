@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "59";
+const VERSION = "60";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1125,7 +1125,22 @@ async function weightsScreen(cid) {
     const pg = await run(() => api("progress", { client_id: cur.id }));
     const el = document.getElementById("pe");
     if (pg && el) el.innerHTML = progressHtml(pg, "Прогресс появится после первой завершённой тренировки.<br><br>В «Расписании» откройте тренировку клиента, впишите веса и нажмите «Завершить тренировку».");
-  } else if (cur) { const w = await run(() => api("workout", { client_id: cur.id })); if (w) mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today)); }
+  } else if (cur) {
+    const w = await run(() => api("workout", { client_id: cur.id }));
+    if (!w) return;
+    const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
+    // Saves today's weights of the shown day into «Прогресс»; the weights stay in the program.
+    const pe = document.getElementById("pe");
+    pe.insertAdjacentHTML("afterend", '<button class="btn block" style="margin-top:16px" id="wlog">Записать в прогресс</button>');
+    const btn = document.getElementById("wlog");
+    btn.onclick = async () => {
+      if (!E.program) return toast("Сначала создайте программу");
+      btn.disabled = true;
+      await E.flush();
+      await run(() => api("workout_finish", { entries: [{ client_id: cur.id, program_id: E.program.id, day: E.day }] }), "Записано в прогресс");
+      btn.disabled = false;
+    };
+  }
 }
 
 // Group workout from the schedule
