@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "71";
+const VERSION = "72";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -781,7 +781,8 @@ const tabSnap = {};
 (function tabSwipe() {
   // While dragging, the whole app layer (#app) is the card that slides, and the next section's last look
   // lies under it as a second full-screen card. The bottom bar is lifted out so it stays still on top.
-  const GAP = 8;
+  // Cards are trimmed to the content edges (no grey side margins), so the visible black gap is small.
+  let GAP = 8;
   let x0 = 0, y0 = 0, dx = 0, drag = false, page = "", peek = null, next = null, W = 0, lastX = 0, lastT = 0, vel = 0, navEl = null;
   const scrollsX = (el) => {
     for (; el && el !== $app; el = el.parentElement) {
@@ -798,6 +799,10 @@ const tabSnap = {};
   };
   const start = () => {
     W = window.innerWidth;
+    const sc = $app.querySelector(".screen");
+    const side = sc ? Math.max(0, parseFloat(getComputedStyle(sc).paddingLeft) + Math.max(0, (W - sc.offsetWidth) / 2)) : 0;
+    document.documentElement.style.setProperty("--pgpad", side + "px");
+    GAP = 10 - 2 * side;
     next = null;
     navEl = $app.querySelector(".nav");
     if (navEl) document.body.appendChild(navEl);
