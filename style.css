@@ -425,8 +425,9 @@ html.nav-small .nav .pill { border-radius: 22px; }
 
 /* ---------- Glass style (like iPhone): frosted see-through panels over a soft green background ---------- */
 :root { --page-bg:
-  radial-gradient(60% 40% at 0% 0%, rgba(160,205,90,.35), transparent 70%),
-  radial-gradient(50% 35% at 100% 20%, rgba(120,190,170,.28), transparent 70%),
+  linear-gradient(180deg, #EEF1EA 0, rgba(238,241,234,0) 140px),
+  radial-gradient(60% 40% at 0% 22%, rgba(160,205,90,.32), transparent 70%),
+  radial-gradient(50% 35% at 100% 34%, rgba(120,190,170,.26), transparent 70%),
   radial-gradient(70% 40% at 50% 100%, rgba(200,225,140,.30), transparent 70%),
   #EEF1EA; }
 html, body { background: var(--page-bg) !important; background-attachment: fixed !important; }
