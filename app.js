@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "73";
+const VERSION = "74";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -796,6 +796,14 @@ const tabSnap = {};
     const tr = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
     $app.style.transition = tr; $app.style.transform = `translate3d(${x}px,0,0)`;
     if (peek) { peek.style.transition = tr; peek.style.transform = `translate3d(${x + (x < 0 ? W + GAP : -(W + GAP))}px,0,0)`; }
+    // The highlight in the bottom bar stretches toward where you swipe and settles on the section you stop at.
+    const pill = navEl && navEl.querySelector(".pill");
+    if (pill) {
+      const i = TAB_ORDER.indexOf(page), prog = Math.max(-1, Math.min(1, -x / (W + GAP)));
+      const stretch = 1 + Math.min(0.35, Math.abs(prog) * 0.7 * (1 - Math.abs(prog)) * 2);
+      pill.style.transition = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
+      pill.style.transform = `translateX(${(i + prog) * 100}%) scaleX(${anim ? 1 : stretch})`;
+    }
   };
   const start = () => {
     W = window.innerWidth;
@@ -860,7 +868,7 @@ const tabSnap = {};
     place(dx < 0 ? -(W + GAP) : W + GAP, true);
     setTimeout(() => {
       if (target === "schedule") { state.today = localToday(); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true; }
-      navLast = TAB_ORDER.indexOf(page);
+      navLast = TAB_ORDER.indexOf(target); // the new bar starts with the highlight already in place
       location.hash = "#/" + target;
       // Keep the preview until the real section has drawn, then swap — no flash.
       let n = 0;
