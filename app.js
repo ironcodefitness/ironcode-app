@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "69";
+const VERSION = "70";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,10 +162,18 @@ const I = {
 };
 
 function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
+// The highlighted pill under the active icon glides from the previous section to the new one.
+let navLast = -1;
 function nav(active) {
   const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
   const moreOn = ["payments", "notes", "broadcast", "settings"].includes(active);
-  return `<nav class="nav" aria-label="Разделы"><div class="in">${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
+  const idx = moreOn ? 5 : Math.max(0, items.findIndex(([k]) => k === active));
+  const from = navLast < 0 ? idx : navLast;
+  navLast = idx;
+  if (from !== idx) requestAnimationFrame(() => requestAnimationFrame(() => {
+    const p = document.querySelector("#app .nav .pill"); if (p) p.style.transform = `translateX(${idx * 100}%)`;
+  }));
+  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="transform:translateX(${from * 100}%)"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
     <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()" aria-label="Ещё">${I.more}<span>Ещё</span></button></div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
@@ -765,8 +773,10 @@ const tabSnap = {};
   }).observe($app, { childList: true, subtree: true });
 })();
 (function tabSwipe() {
-  const GAP = 10;
-  let x0 = 0, y0 = 0, dx = 0, drag = false, scr = null, page = "", peek = null, next = null, W = 0, lastX = 0, lastT = 0, vel = 0;
+  // While dragging, the whole app layer (#app) is the card that slides, and the next section's last look
+  // lies under it as a second full-screen card. The bottom bar is lifted out so it stays still on top.
+  const GAP = 8;
+  let x0 = 0, y0 = 0, dx = 0, drag = false, page = "", peek = null, next = null, W = 0, lastX = 0, lastT = 0, vel = 0, navEl = null;
   const scrollsX = (el) => {
     for (; el && el !== $app; el = el.parentElement) {
       if (/INPUT|TEXTAREA|SELECT/.test(el.tagName) && el === document.activeElement) return true;
@@ -776,24 +786,19 @@ const tabSnap = {};
     return false;
   };
   const place = (x, anim) => {
-    const tr = anim ? "transform .3s cubic-bezier(.22,.8,.3,1)" : "none";
-    scr.style.transition = tr; scr.style.transform = `translate3d(${x}px,0,0)`;
+    const tr = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
+    $app.style.transition = tr; $app.style.transform = `translate3d(${x}px,0,0)`;
     if (peek) { peek.style.transition = tr; peek.style.transform = `translate3d(${x + (x < 0 ? W + GAP : -(W + GAP))}px,0,0)`; }
   };
   const start = () => {
     W = window.innerWidth;
-    const i = TAB_ORDER.indexOf(page);
     next = null;
+    navEl = $app.querySelector(".nav");
+    if (navEl) document.body.appendChild(navEl);
     document.documentElement.classList.add("paging");
-    scr.classList.add("pg-cur");
-    // Round the visible part of the current section like a card.
-    const box = STANDALONE ? $app : document.scrollingElement;
-    const top = Math.max(0, box.scrollTop - scr.offsetTop), vis = box.clientHeight || window.innerHeight;
-    scr.style.clipPath = `inset(${top}px 0 ${Math.max(0, scr.offsetHeight - top - vis)}px 0 round 26px)`;
-    void i;
   };
   const ensurePeek = (dir) => {
-    const i = TAB_ORDER.indexOf(page), n = TAB_ORDER[i + dir] || null;
+    const n = TAB_ORDER[TAB_ORDER.indexOf(page) + dir] || null;
     if (n === next && (peek || !n)) return;
     next = n;
     if (peek) { peek.remove(); peek = null; }
@@ -803,19 +808,21 @@ const tabSnap = {};
     peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}<div class="pg-sk"></div><div class="pg-sk"></div><div class="pg-sk short"></div></div>`;
     document.body.appendChild(peek);
   };
-  const cleanup = () => {
+  const finish = (moved) => {
     document.documentElement.classList.remove("paging");
-    if (scr) { scr.style.transition = scr.style.transform = scr.style.clipPath = ""; scr.classList.remove("pg-cur"); }
-    if (peek) { peek.remove(); peek = null; }
-    drag = false;
+    $app.style.transition = $app.style.transform = "";
+    if (navEl && navEl.parentNode === document.body) {
+      if ($app.querySelector(".nav")) navEl.remove(); else $app.appendChild(navEl); // the section may have redrawn meanwhile
+    }
+    navEl = null;
+    const p = peek; peek = null;
+    if (p) requestAnimationFrame(() => p.remove());
   };
   document.addEventListener("touchstart", (e) => {
     drag = false;
     if (!state.me || state.me.role !== "trainer" || e.touches.length !== 1 || peek) return;
     page = pageOfHash();
-    if (!TAB_ORDER.includes(page) || document.querySelector(".overlay") || scrollsX(e.target)) return;
-    scr = $app.querySelector(".screen");
-    if (!scr) return;
+    if (!TAB_ORDER.includes(page) || document.querySelector(".overlay") || scrollsX(e.target) || !$app.querySelector(".screen")) return;
     x0 = lastX = e.touches[0].clientX; y0 = e.touches[0].clientY; lastT = performance.now(); dx = 0; vel = 0; drag = null;
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
@@ -837,26 +844,22 @@ const tabSnap = {};
     if (!drag) { drag = false; return; }
     drag = false;
     const go = next && (Math.abs(dx) > W * 0.3 || (Math.abs(vel) > 0.35 && Math.sign(vel) === Math.sign(dx)));
-    if (!go) { place(0, true); setTimeout(cleanup, 310); return; }
-    const target = next, old = scr, p = peek;
+    if (!go) { place(0, true); setTimeout(() => finish(false), 330); return; }
+    const target = next, oldScreen = $app.querySelector(".screen");
     place(dx < 0 ? -(W + GAP) : W + GAP, true);
     setTimeout(() => {
       if (target === "schedule") { state.today = localToday(); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true; }
+      navLast = TAB_ORDER.indexOf(page);
       location.hash = "#/" + target;
-      // Keep the preview on top until the real section has drawn, then remove it — no flash.
+      // Keep the preview until the real section has drawn, then swap — no flash.
       let n = 0;
       const look = () => {
         const s2 = $app.querySelector(".screen");
-        if ((s2 && s2 !== old && !s2.querySelector(".spin")) || ++n > 90) {
-          document.documentElement.classList.remove("paging");
-          if (old) { old.style.transition = old.style.transform = old.style.clipPath = ""; old.classList.remove("pg-cur"); }
-          requestAnimationFrame(() => { if (p) p.remove(); if (peek === p) peek = null; });
-          return;
-        }
+        if ((s2 && s2 !== oldScreen && !s2.querySelector(".spin")) || ++n > 90) { finish(true); return; }
         requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
-    }, 300);
+    }, 320);
   };
   document.addEventListener("touchend", end);
   document.addEventListener("touchcancel", end);

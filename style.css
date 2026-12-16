@@ -358,15 +358,15 @@ button.free { font: inherit; cursor: pointer; }
 .ribbon .day { flex: 0 0 48px; }
 .ribbon .day.mon { margin-left: 8px; }
 
-/* Swipe between sections (Instagram-like). The preview of the next section lies UNDER the app layer,
-   so the bottom bar always stays on top; the current section slides away and reveals it. */
+/* Swipe between sections (Instagram-like): the whole app is a full-screen rounded card sliding over black,
+   the next section is a second full-screen card; the bottom bar is lifted out and stays on top. */
 html.paging, html.paging body { background: #000; }
-html.paging body::before { background: #000; }
-html.paging #app { position: relative; z-index: 1; }
-html.standalone.paging #app { position: fixed; }
-.screen.pg-cur { background: var(--bg); will-change: transform; min-height: 100vh; box-sizing: border-box; }
-.pg-peek { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; background: var(--bg); border-radius: 26px; overflow: hidden; will-change: transform; pointer-events: none; }
-html.standalone .pg-peek { top: env(safe-area-inset-top, 0px); height: auto; bottom: 0; }
+html.paging body::before { display: none; }
+html.paging #app { position: relative; z-index: 1; background: var(--bg); border-radius: 44px; overflow: hidden; will-change: transform; min-height: 100vh; }
+html.standalone.paging #app { position: fixed; top: 0; padding-top: env(safe-area-inset-top, 0px); overflow-y: auto; }
+.pg-peek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; background: var(--bg); border-radius: 44px; overflow: hidden; will-change: transform; pointer-events: none; }
+html.standalone .pg-peek { padding-top: env(safe-area-inset-top, 0px); }
+html.paging body > .nav { z-index: 30; }
 .pg-sk { height: 92px; border-radius: 22px; background: var(--card); margin-bottom: 12px; }
 .pg-sk.short { width: 60%; }
 html, body { overflow-x: clip; }
@@ -388,3 +388,10 @@ html.nav-small .nav { transform: scale(.84); box-shadow: 0 6px 18px rgba(20,30,1
   border: 1px solid rgba(255,255,255,.65); box-shadow: 0 10px 30px rgba(20,30,10,.16), inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 0 rgba(0,0,0,.04); }
 .nav .on { background: rgba(255,255,255,.7); box-shadow: 0 1px 6px rgba(20,30,10,.10); }
 html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 rgba(255,255,255,.75); }
+
+/* Sliding highlight in the bottom bar */
+.nav .in { position: relative; }
+.nav .pill { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / 6); border-radius: 26px; background: rgba(255,255,255,.72);
+  box-shadow: 0 1px 6px rgba(20,30,10,.10); transition: transform .42s cubic-bezier(.3,1.25,.45,1); pointer-events: none; }
+.nav .on { background: transparent !important; box-shadow: none !important; }
+.nav a, .nav button { position: relative; z-index: 1; transition: color .3s; }
