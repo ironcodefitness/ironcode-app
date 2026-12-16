@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "61";
+const VERSION = "62";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -733,6 +733,16 @@ function rulesSheet(id, rules, done) {
 const sched = { day: null, data: null, view: storeGet("schedView") || "graph", jump: true };
 // Today's date on this phone (the app may stay open for days without reloading).
 function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+// The app can stay open in the background for days. When it comes back on a new day,
+// the main screen and the schedule jump to today by themselves (no reload, no spinner).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !state.me || state.me.role !== "trainer") return;
+  const t = localToday();
+  if (t === state.today) return;
+  state.today = t;
+  sched.day = t; sched.wd = null; sched.data = null; sched.jump = true;
+  if (["schedule", "today"].includes(pageOfHash()) && !document.querySelector(".overlay")) quietRoute();
+});
 // Opening «Расписание» from the bottom menu always starts at today and the current hour.
 document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest('.nav a[href="#/schedule"]');
