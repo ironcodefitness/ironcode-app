@@ -361,10 +361,12 @@ button.free { font: inherit; cursor: pointer; }
 /* Swipe between sections (Instagram-like): the whole app is a full-screen rounded card sliding over black,
    the next section is a second full-screen card; the bottom bar is lifted out and stays on top. */
 html.paging, html.paging body { background: #000; }
+/* Same rounding at the top and the bottom: each page card is inset equally from both ends. */
+:root { --pgclip: inset(10px var(--pgpad, 0px) 10px round 34px); }
 html.paging body::before { display: none; }
-html.paging #app { position: relative; z-index: 1; background: var(--bg); clip-path: inset(0 var(--pgpad, 0px) round 40px); will-change: transform; min-height: 100vh; }
+html.paging #app { position: relative; z-index: 1; background: var(--bg); clip-path: var(--pgclip); will-change: transform; min-height: 100vh; }
 html.standalone.paging #app { position: fixed; top: 0; padding-top: env(safe-area-inset-top, 0px); overflow-y: auto; }
-.pg-peek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; background: var(--bg); clip-path: inset(0 var(--pgpad, 0px) round 40px); overflow: hidden; will-change: transform; pointer-events: none; }
+.pg-peek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; background: var(--bg); clip-path: var(--pgclip); overflow: hidden; will-change: transform; pointer-events: none; }
 html.standalone .pg-peek { padding-top: env(safe-area-inset-top, 0px); }
 html.paging body > .nav { z-index: 30; }
 .pg-sk { height: 92px; border-radius: 22px; background: var(--card); margin-bottom: 12px; }
