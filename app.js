@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "65";
+const VERSION = "66";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -732,6 +732,69 @@ function rulesSheet(id, rules, done) {
 const sched = { day: null, data: null, view: storeGet("schedView") || "graph", jump: true };
 // Today's date on this phone (the app may stay open for days without reloading).
 function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+// Swipe left / right anywhere on a main section to go to the next / previous tab (like Instagram).
+// The page follows the finger; strips that scroll sideways (dates, clients) and text fields keep their own swipe.
+const TAB_ORDER = ["today", "clients", "schedule", "weights", "trainer"];
+(function tabSwipe() {
+  let x0 = 0, y0 = 0, dx = 0, drag = null, scr = null, page = "";
+  const scrollsX = (el) => {
+    for (; el && el !== $app; el = el.parentElement) {
+      if (/INPUT|TEXTAREA|SELECT/.test(el.tagName) && el === document.activeElement) return true; // typing: leave the field alone
+      const ox = getComputedStyle(el).overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  document.addEventListener("touchstart", (e) => {
+    drag = false;
+    if (!state.me || state.me.role !== "trainer" || e.touches.length !== 1) return;
+    page = pageOfHash();
+    if (!TAB_ORDER.includes(page) || document.querySelector(".overlay") || scrollsX(e.target)) return;
+    scr = $app.querySelector(".screen");
+    if (!scr) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; drag = null;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (drag === false) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (drag === null) {
+      if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.5) drag = true;
+      else if (Math.abs(my) > 10) { drag = false; return; }
+      else return;
+    }
+    e.preventDefault();
+    const i = TAB_ORDER.indexOf(page), next = TAB_ORDER[i + (mx < 0 ? 1 : -1)];
+    dx = next ? mx : mx * 0.25; // at the first / last tab the page only gives a little
+    scr.style.transition = "none";
+    scr.style.transform = `translateX(${dx}px)`;
+    scr.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 700));
+  }, { passive: false });
+  const end = () => {
+    if (!drag) { drag = false; return; }
+    drag = false;
+    const i = TAB_ORDER.indexOf(page), next = TAB_ORDER[i + (dx < 0 ? 1 : -1)];
+    scr.style.transition = "transform .18s ease-out, opacity .18s ease-out";
+    if (!next || Math.abs(dx) < 70) { scr.style.transform = ""; scr.style.opacity = ""; return; }
+    scr.style.transform = `translateX(${dx < 0 ? "-100%" : "100%"})`;
+    scr.style.opacity = "0";
+    const dir = dx < 0 ? "r" : "l", old = scr;
+    setTimeout(() => {
+      if (next === "schedule") { state.today = localToday(); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true; }
+      location.hash = "#/" + next;
+      // The new section slides in from the side it was swiped from.
+      let n = 0;
+      const look = () => {
+        const s2 = $app.querySelector(".screen");
+        if (s2 && s2 !== old) { s2.classList.add("tab-in-" + dir); return; }
+        if (++n < 60) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, 170);
+  };
+  document.addEventListener("touchend", end);
+  document.addEventListener("touchcancel", end);
+})();
+
 // The app can stay open in the background for days. When it comes back on a new day,
 // the main screen and the schedule jump to today by themselves (no reload, no spinner).
 document.addEventListener("visibilitychange", () => {

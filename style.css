@@ -357,3 +357,8 @@ button.free { font: inherit; cursor: pointer; }
 .ribbon::-webkit-scrollbar { display: none; }
 .ribbon .day { flex: 0 0 48px; }
 .ribbon .day.mon { margin-left: 8px; }
+
+/* Swipe between sections: the new section slides in */
+.screen.tab-in-r { animation: wkR .26s cubic-bezier(.2,.8,.2,1); }
+.screen.tab-in-l { animation: wkL .26s cubic-bezier(.2,.8,.2,1); }
+html, body { overflow-x: clip; }
