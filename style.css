@@ -382,3 +382,9 @@ html, body { overflow-x: clip; }
 .nav svg { width: 25px; height: 25px; }
 .nav .on { background: rgba(60,80,30,.10); color: var(--primary); }
 html.nav-small .nav { transform: scale(.84); box-shadow: 0 6px 18px rgba(20,30,10,.12); }
+
+/* Bottom bar: frosted glass like Instagram — light, see-through, blurred and slightly saturated behind */
+.nav { background: rgba(250,251,248,.52); -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid rgba(255,255,255,.65); box-shadow: 0 10px 30px rgba(20,30,10,.16), inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 0 rgba(0,0,0,.04); }
+.nav .on { background: rgba(255,255,255,.7); box-shadow: 0 1px 6px rgba(20,30,10,.10); }
+html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 rgba(255,255,255,.75); }
