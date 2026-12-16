@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "67";
+const VERSION = "68";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -165,8 +165,8 @@ function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label=
 function nav(active) {
   const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
   const moreOn = ["payments", "notes", "broadcast", "settings"].includes(active);
-  return `<nav class="nav" aria-label="Разделы"><div class="in">${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}">${ic}<span>${t}</span></a>`).join("")}
-    <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()">${I.more}<span>Ещё</span></button></div></nav>`;
+  return `<nav class="nav" aria-label="Разделы"><div class="in">${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
+    <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()" aria-label="Ещё">${I.more}<span>Ещё</span></button></div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
 function title(h, sub = "", right = "") { return `<div class="title"><div><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${right}</div>`; }
@@ -732,6 +732,21 @@ function rulesSheet(id, rules, done) {
 const sched = { day: null, data: null, view: storeGet("schedView") || "graph", jump: true };
 // Today's date on this phone (the app may stay open for days without reloading).
 function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+// Bottom bar like Instagram: shrinks while you scroll down, grows back when you scroll up.
+(function navShrink() {
+  let last = 0, raf = 0;
+  const box = () => (STANDALONE ? $app : document.scrollingElement);
+  const on = () => {
+    raf = 0;
+    const y = box().scrollTop, d = y - last;
+    if (Math.abs(d) < 6) return;
+    document.documentElement.classList.toggle("nav-small", d > 0 && y > 30);
+    last = y;
+  };
+  (STANDALONE ? $app : window).addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(on); }, { passive: true });
+  window.addEventListener("hashchange", () => { document.documentElement.classList.remove("nav-small"); last = 0; });
+})();
+
 // Swipe between the main sections like in Instagram: while the finger moves, the current section and the
 // next one are both visible side by side, and you can drag back and forth. The neighbour is drawn from its
 // last look (saved every time a section finishes drawing). Strips that scroll sideways keep their own swipe.
@@ -785,7 +800,7 @@ const tabSnap = {};
     if (!n) return;
     peek = document.createElement("div");
     peek.className = "pg-peek";
-    peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}</div>`;
+    peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}<div class="pg-sk"></div><div class="pg-sk"></div><div class="pg-sk short"></div></div>`;
     document.body.appendChild(peek);
   };
   const cleanup = () => {
