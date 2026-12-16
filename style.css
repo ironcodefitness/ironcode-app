@@ -365,7 +365,7 @@ html.paging, html.paging body { background: #000; }
 :root { --pgclip: inset(10px var(--pgpad, 0px) 10px round 34px); }
 html.paging body::before { display: none; }
 html.paging #app { position: relative; z-index: 1; background: var(--bg); clip-path: var(--pgclip); will-change: transform; min-height: 100vh; }
-html.standalone.paging #app { position: fixed; top: 0; padding-top: env(safe-area-inset-top, 0px); overflow-y: auto; }
+html.standalone.paging #app { position: fixed; top: 0; bottom: 0; height: auto; min-height: 0; padding-top: env(safe-area-inset-top, 0px); overflow-y: auto; box-sizing: border-box; }
 .pg-peek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; background: var(--bg); clip-path: var(--pgclip); overflow: hidden; will-change: transform; pointer-events: none; }
 html.standalone .pg-peek { padding-top: env(safe-area-inset-top, 0px); }
 html.paging body > .nav { z-index: 30; }
