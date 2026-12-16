@@ -113,6 +113,8 @@ button.stat { border: 0; font: inherit; color: inherit; text-align: left; cursor
 .day.today:not(.on) b { color: var(--green-text); }
 .weeknav { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
 .weeknav b { font-size: 16px; }
+.weeknav.c { justify-content: center; min-height: 36px; }
+#sbody .wk { touch-action: pan-y; }
 .dateline { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; color: var(--muted); font-size: 14px; font-weight: 700; }
 .dateline::before, .dateline::after { content: ""; flex: 1; height: 1px; background: var(--line2); }
 .dateline span { border: 1px solid var(--line2); border-radius: 999px; padding: 4px 12px; background: var(--card); }

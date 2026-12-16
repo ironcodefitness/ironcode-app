@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "62";
+const VERSION = "63";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -781,6 +781,49 @@ async function switchWeek(step) {
     renderGraph(w);
   } finally { weekBusy = false; }
 }
+// Swipe left / right over the week to go to the next / previous week; the week follows the finger.
+function bindWeekSwipe() {
+  const box = document.getElementById("sbody");
+  if (!box || box.dataset.swipe) return;
+  box.dataset.swipe = "1";
+  let x0 = 0, y0 = 0, dx = 0, drag = null;
+  const wk = () => box.querySelector(".wk");
+  box.addEventListener("touchstart", (e) => {
+    if (weekBusy || e.touches.length !== 1) { drag = false; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; drag = null;
+  }, { passive: true });
+  box.addEventListener("touchmove", (e) => {
+    if (drag === false) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (drag === null) {
+      if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.2) drag = true;
+      else if (Math.abs(my) > 10) { drag = false; return; }
+      else return;
+    }
+    e.preventDefault();
+    dx = mx;
+    const w = wk(); if (!w) return;
+    w.style.transition = "none";
+    w.style.transform = `translateX(${dx}px)`;
+    w.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
+  }, { passive: false });
+  const end = () => {
+    if (!drag) { drag = null; return; }
+    drag = null;
+    const w = wk(); if (!w) return;
+    const go = Math.abs(dx) > 60 ? (dx < 0 ? 7 : -7) : 0;
+    w.style.transition = "transform .18s ease-out, opacity .18s ease-out";
+    if (!go) { w.style.transform = ""; w.style.opacity = ""; return; }
+    w.style.transform = `translateX(${dx < 0 ? -box.clientWidth : box.clientWidth}px)`;
+    w.style.opacity = "0";
+    setTimeout(async () => {
+      await switchWeek(go);
+      const n = wk(); if (n && n.style.opacity === "0") renderGraph(sched.data); // no connection: put the week back
+    }, 170);
+  };
+  box.addEventListener("touchend", end);
+  box.addEventListener("touchcancel", end);
+}
 async function scheduleScreen() {
   if (!sched.day) { state.today = localToday(); sched.day = state.today; }
   loading();
@@ -857,7 +900,7 @@ function renderGraph(d) {
   const times = [...new Set([...wh, ...tr.filter((t) => t.people.length || t.cancelled.length).map((t) => t.time)])].sort();
   const end = addDays(monday, 6);
   const range = `${dayNum(monday)} ${MONTHS_GEN[Number(monday.slice(5, 7)) - 1].slice(0, 3)} – ${dayNum(end)} ${MONTHS_GEN[Number(end.slice(5, 7)) - 1].slice(0, 3)}`;
-  document.getElementById("sbody").innerHTML = `<div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>${range}</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
+  document.getElementById("sbody").innerHTML = `<div class="weeknav c"><b>${range}</b></div>
     <div class="wk ${sched.slide ? "slide-" + sched.slide : ""}"><div class="days">${days.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
     <div class="tl">${times.length ? times.map((time) => {
       const t = tr.find((x) => x.time === time);
@@ -869,7 +912,7 @@ function renderGraph(d) {
   sched.slide = null;
   document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
   if (sched.jump) { sched.jump = false; const n = document.getElementById("nowslot"); if (n) setTimeout(() => n.scrollIntoView({ block: "center" }), 50); }
-  document.querySelectorAll("[data-week]").forEach((b) => b.onclick = () => switchWeek(Number(b.dataset.week)));
+  bindWeekSwipe();
   bindSlots();
   prefetchWeeks(monday);
 }
