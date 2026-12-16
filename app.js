@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "63";
+const VERSION = "64";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -73,8 +73,7 @@ function quietRoute() {
 // Load the main sections in the background so the first tap on each is instant too.
 function prefetchMain() {
   if (!state.me || state.me.role !== "trainer") return;
-  const m = mondayOf(localToday());
-  for (const [a, d] of [["today", {}], ["clients", {}], ["week_rules", {}], ["schedule", { from: m, to: addDays(m, 6) }]]) api(a, d).catch(() => {});
+  for (const [a, d] of [["today", {}], ["clients", {}], ["week_rules", {}], ["schedule", schedWindow(localToday())]]) api(a, d).catch(() => {});
   api("self").then((me) => api("workout", { client_id: me.id })).catch(() => {});
 }
 async function apiNet(action, data = {}) {
@@ -751,78 +750,19 @@ document.addEventListener("click", (e) => {
   sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true;
   if (location.hash === "#/schedule") { e.preventDefault(); scheduleScreen(); }
 });
-// Weeks fetched ahead so the arrows switch instantly. Cleared on every fresh load (after any change).
-const weekCache = new Map();
-async function fetchWeek(monday) { const w = await api("schedule", { from: monday, to: addDays(monday, 6) }); weekCache.set(monday, w); return w; }
-async function loadWeek(day) {
-  const monday = mondayOf(day);
-  if (!sched.data || sched.data.from !== monday || sched.data.to !== addDays(monday, 6)) { weekCache.clear(); sched.data = await fetchWeek(monday); }
-  return sched.data;
+// The dated schedule loads one wide window (4 weeks back, 12 weeks ahead) so the date ribbon scrolls freely.
+function schedWindow(day) {
+  let m = mondayOf(localToday());
+  if (day < addDays(m, -28) || day > addDays(m, 83)) m = mondayOf(day);
+  return { from: addDays(m, -28), to: addDays(m, 83) };
 }
-function prefetchWeeks(monday) {
-  for (const m of [addDays(monday, -7), addDays(monday, 7)]) if (!weekCache.has(m)) fetchWeek(m).catch(() => {});
+async function loadWeek(day) {
+  const { from, to } = schedWindow(day);
+  if (!sched.data || sched.data.from !== from || sched.data.to !== to) sched.data = await api("schedule", { from, to });
+  return sched.data;
 }
 function awayCard(d) {
   return d.away && d.away.length ? `<div class="card warn" style="margin-top:14px;font-size:15px"><b class="amber">Нет в расписании:</b> ${d.away.map((c) => esc(c.name) + ` (${c.away_reason === "sick" ? "болеет" : "уехал"}${c.away_note ? ", " + esc(c.away_note) : ""})`).join(", ")}</div>` : "";
-}
-// Arrows: next / previous week without reloading the screen; the week slides in.
-let weekBusy = false;
-async function switchWeek(step) {
-  if (weekBusy) return;
-  weekBusy = true;
-  try {
-    const day = addDays(sched.day, step), monday = mondayOf(day);
-    let w = weekCache.get(monday);
-    if (!w) { try { w = await fetchWeek(monday); } catch (e) { toast(e.message || "Нет связи"); return; } }
-    sched.day = day; sched.data = w; sched.slide = step > 0 ? "r" : "l";
-    const sub = $app.querySelector(".title .sub");
-    if (sub) sub.textContent = plural(w.trainings.reduce((a, t) => a + t.people.length, 0), "тренировка", "тренировки", "тренировок") + " на неделе";
-    const ac = document.getElementById("awaybox"); if (ac) ac.innerHTML = awayCard(w);
-    renderGraph(w);
-  } finally { weekBusy = false; }
-}
-// Swipe left / right over the week to go to the next / previous week; the week follows the finger.
-function bindWeekSwipe() {
-  const box = document.getElementById("sbody");
-  if (!box || box.dataset.swipe) return;
-  box.dataset.swipe = "1";
-  let x0 = 0, y0 = 0, dx = 0, drag = null;
-  const wk = () => box.querySelector(".wk");
-  box.addEventListener("touchstart", (e) => {
-    if (weekBusy || e.touches.length !== 1) { drag = false; return; }
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; drag = null;
-  }, { passive: true });
-  box.addEventListener("touchmove", (e) => {
-    if (drag === false) return;
-    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
-    if (drag === null) {
-      if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.2) drag = true;
-      else if (Math.abs(my) > 10) { drag = false; return; }
-      else return;
-    }
-    e.preventDefault();
-    dx = mx;
-    const w = wk(); if (!w) return;
-    w.style.transition = "none";
-    w.style.transform = `translateX(${dx}px)`;
-    w.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
-  }, { passive: false });
-  const end = () => {
-    if (!drag) { drag = null; return; }
-    drag = null;
-    const w = wk(); if (!w) return;
-    const go = Math.abs(dx) > 60 ? (dx < 0 ? 7 : -7) : 0;
-    w.style.transition = "transform .18s ease-out, opacity .18s ease-out";
-    if (!go) { w.style.transform = ""; w.style.opacity = ""; return; }
-    w.style.transform = `translateX(${dx < 0 ? -box.clientWidth : box.clientWidth}px)`;
-    w.style.opacity = "0";
-    setTimeout(async () => {
-      await switchWeek(go);
-      const n = wk(); if (n && n.style.opacity === "0") renderGraph(sched.data); // no connection: put the week back
-    }, 170);
-  };
-  box.addEventListener("touchend", end);
-  box.addEventListener("touchcancel", end);
 }
 async function scheduleScreen() {
   if (!sched.day) { state.today = localToday(); sched.day = state.today; }
@@ -833,7 +773,7 @@ async function scheduleScreen() {
   if (sched.view === "graph") d = await run(async () => { const [w, wk] = await Promise.all([api("week_rules"), loadWeek(sched.day)]); return { ...wk, week: w }; });
   else d = await run(() => loadWeek(sched.day));
   if (!d) return;
-  const total = sched.view === "graph" ? d.week.rules.length : d.trainings.reduce((a, t) => a + t.people.length, 0);
+  const total = sched.view === "graph" ? d.week.rules.length : weekCount(d, sched.day);
   $app.innerHTML = `<div class="screen">${title("Расписание", sched.view === "graph" ? plural(total, "постоянная тренировка", "постоянные тренировки", "постоянных тренировок") + " в неделю" : plural(total, "тренировка", "тренировки", "тренировок") + " на неделе")}
     <div class="btns" style="margin-bottom:12px"><button class="btn line sm" id="oneoff">${I.user} Разовая</button><button class="btn line sm" id="newbie" style="color:var(--amber-text)">${I.plus} Новичок</button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg"><button class="${sched.view === "graph" ? "on" : ""}" data-view="graph">${I.cal18} График</button><button class="${sched.view === "list" ? "on" : ""}" data-view="list">${I.list} Расписание</button></div>
@@ -887,34 +827,56 @@ function renderWeek(d) {
   document.querySelectorAll("[data-wd]").forEach((b) => b.onclick = () => { sched.wd = Number(b.dataset.wd); renderWeek(d); });
   document.querySelectorAll("[data-wfree]").forEach((b) => b.onclick = () => { const [day, time] = b.dataset.wfree.split("|"); addToSlotSheet(day, time, true); });
 }
+function weekCount(d, day) {
+  const m = mondayOf(day), e = addDays(m, 6);
+  return d.trainings.filter((t) => t.day >= m && t.day <= e).reduce((a, t) => a + t.people.length, 0);
+}
+// Dated schedule: a date ribbon that scrolls sideways like on the iPhone, and the chosen day below it.
 function renderGraph(d) {
-  const day = sched.day, monday = d.from;
-  const days = [];
-  for (let i = 0; i < 7; i++) {
-    const dd = addDays(monday, i);
+  const chips = [];
+  for (let dd = d.from; dd <= d.to; dd = addDays(dd, 1)) {
     const busy = d.trainings.some((t) => t.day === dd && t.people.length);
-    days.push(`<button class="day ${dd === day ? "on" : ""} ${dd === state.today ? "today" : ""}" data-day="${dd}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${busy ? "<i></i>" : '<i style="background:transparent"></i>'}</button>`);
+    chips.push(`<button class="day ${dd === sched.day ? "on" : ""} ${dd === state.today ? "today" : ""} ${weekdayOf(dd) === 1 ? "mon" : ""}" data-day="${dd}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${busy ? "<i></i>" : '<i style="background:transparent"></i>'}</button>`);
   }
-  const wh = DAY_SLOTS;
+  document.getElementById("sbody").innerHTML = `<div class="rib-m" id="ribm"></div><div class="ribbon" id="ribbon">${chips.join("")}</div><div id="dbody"></div>`;
+  const rib = document.getElementById("ribbon"), ribm = document.getElementById("ribm");
+  const monthAt = () => {
+    const mid = rib.scrollLeft + rib.clientWidth / 2;
+    const c = [...rib.children].find((b) => b.offsetLeft + b.offsetWidth >= mid) || rib.lastElementChild;
+    const dd = c.dataset.day;
+    ribm.textContent = `${MONTHS[Number(dd.slice(5, 7)) - 1]} ${dd.slice(0, 4)}`;
+  };
+  let raf = 0;
+  rib.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; monthAt(); }); }, { passive: true });
+  rib.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => {
+    sched.day = b.dataset.day;
+    rib.querySelectorAll(".day.on").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    renderDay(d);
+  });
+  // Start with the chosen day in the middle of the ribbon.
+  const on = rib.querySelector(".day.on");
+  if (on) rib.scrollLeft = on.offsetLeft - (rib.clientWidth - on.offsetWidth) / 2;
+  monthAt();
+  renderDay(d);
+}
+function renderDay(d) {
+  const day = sched.day;
   const tr = d.trainings.filter((t) => t.day === day);
-  const times = [...new Set([...wh, ...tr.filter((t) => t.people.length || t.cancelled.length).map((t) => t.time)])].sort();
-  const end = addDays(monday, 6);
-  const range = `${dayNum(monday)} ${MONTHS_GEN[Number(monday.slice(5, 7)) - 1].slice(0, 3)} – ${dayNum(end)} ${MONTHS_GEN[Number(end.slice(5, 7)) - 1].slice(0, 3)}`;
-  document.getElementById("sbody").innerHTML = `<div class="weeknav c"><b>${range}</b></div>
-    <div class="wk ${sched.slide ? "slide-" + sched.slide : ""}"><div class="days">${days.join("")}</div><div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
-    <div class="tl">${times.length ? times.map((time) => {
+  const times = [...new Set([...DAY_SLOTS, ...tr.filter((t) => t.people.length || t.cancelled.length).map((t) => t.time)])].sort();
+  const sub = $app.querySelector(".title .sub");
+  if (sub) sub.textContent = plural(weekCount(d, day), "тренировка", "тренировки", "тренировок") + " на неделе";
+  document.getElementById("dbody").innerHTML = `<div class="label" style="margin:16px 2px 8px">${esc(humanDay(day))}</div>
+    <div class="tl">${times.map((time) => {
       const t = tr.find((x) => x.time === time);
       const now = day === state.today && time.slice(0, 2) === String(new Date().getHours()).padStart(2, "0") ? ' id="nowslot"' : "";
       if (t && t.people.length) return `<div class="tm"${now}>${time}</div><div>${slotCard(t, false)}</div>`;
       if (t && t.cancelled.length) return `<div class="tm"${now}>${time}</div><div class="stack"><div class="slot">${t.cancelled.map(cancelRow).join("")}</div><div class="free"><span>свободно</span></div></div>`;
       return `<div class="tm"${now}>${time}</div><div class="free"><span>свободно</span></div>`;
-    }).join("") : '<div></div><div class="card empty">В этот день нет рабочих часов — их можно добавить в Настройках.</div>'}</div></div>`;
-  sched.slide = null;
-  document.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { sched.day = b.dataset.day; renderGraph(d); });
+    }).join("")}</div>`;
   if (sched.jump) { sched.jump = false; const n = document.getElementById("nowslot"); if (n) setTimeout(() => n.scrollIntoView({ block: "center" }), 50); }
-  bindWeekSwipe();
   bindSlots();
-  prefetchWeeks(monday);
 }
 function bindSlots() {
   document.querySelectorAll("[data-restore]").forEach((b) => b.onclick = async () => { if (await run(() => api("restore", { pid: Number(b.dataset.restore) }), "Вернул в расписание")) { sched.data = null; scheduleScreen(); } });
