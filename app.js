@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "81";
+const VERSION = "82";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,16 +162,33 @@ const I = {
 };
 
 function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
-// The highlighted pill under the active icon moves like Instagram's: the front edge runs ahead, the pill
-// stretches over both icons, then the back edge catches up. Edges are set in % of the bar (6 equal cells).
+// The highlighted pill under the active icon moves like Instagram's: it flies to the new icon, stretching on the way,
+// overshoots and bumps into its place (squashing a little), springs back and settles. If it lands on the first or
+// last icon it knocks against the bar's edge and the bar itself gives a small bounce. Edges are in % of 6 equal cells.
 const PILL_W = 100 / 6;
 function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
 function pillMove(p, to, from) {
-  const fwd = to > from, ease = "cubic-bezier(.3,.9,.25,1)";
-  p.style.transition = fwd
-    ? `right .26s ${ease}, left .34s ${ease} .08s, border-radius .5s, background .3s`
-    : `left .26s ${ease}, right .34s ${ease} .08s, border-radius .5s, background .3s`;
+  p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
+  if (to === from || !p.animate) return;
+  const cell = p.parentElement.clientWidth / 6, d = (from - to) * cell, s = Math.sign(to - from), dist = Math.abs(to - from);
+  const T = 420 + Math.min(4, dist) * 45;
+  p.animate([
+    { transform: `translateX(${d}px) scale(1,1)`, easing: "cubic-bezier(.4,0,.6,1)" },
+    { transform: `translateX(${d * 0.4}px) scale(${1.18 + Math.min(dist, 4) * 0.04},.94)`, offset: 0.38, easing: "cubic-bezier(.2,.7,.4,1)" },
+    { transform: `translateX(${s * cell * 0.1}px) scale(.9,1.07)`, offset: 0.62, easing: "cubic-bezier(.3,0,.5,1)" },
+    { transform: `translateX(${-s * cell * 0.035}px) scale(1.04,.98)`, offset: 0.8, easing: "ease-in-out" },
+    { transform: "translateX(0) scale(1,1)" },
+  ], { duration: T });
+  if ((to === 0 || to === 5) && dist > 0) {
+    const bar = p.closest(".nav");
+    if (bar && bar.animate) bar.animate([
+      { transform: "translateX(0) scaleX(1)" },
+      { transform: `translateX(${s * 4}px) scaleX(1.012)`, offset: 0.6, easing: "cubic-bezier(.3,0,.5,1)" },
+      { transform: `translateX(${-s * 1.5}px) scaleX(.996)`, offset: 0.8 },
+      { transform: "translateX(0) scaleX(1)" },
+    ], { duration: T, easing: "ease-out" });
+  }
 }
 let navLast = -1;
 function nav(active) {

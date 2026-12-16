@@ -415,7 +415,7 @@ html.standalone #app { overscroll-behavior-y: none; }
 
 /* Shrinking like Instagram: the bar gets narrower from both sides and a little lower,
    the icons only slightly smaller — not a flat zoom. Springy, like iOS. */
-.nav { transform: none !important; transition: left .5s cubic-bezier(.32,1.18,.5,1), right .5s cubic-bezier(.32,1.18,.5,1), bottom .5s cubic-bezier(.32,1.18,.5,1), padding .5s cubic-bezier(.32,1.18,.5,1), border-radius .5s, box-shadow .5s; }
+.nav { transition: left .5s cubic-bezier(.32,1.18,.5,1), right .5s cubic-bezier(.32,1.18,.5,1), bottom .5s cubic-bezier(.32,1.18,.5,1), padding .5s cubic-bezier(.32,1.18,.5,1), border-radius .5s, box-shadow .5s; }
 .nav a, .nav button { transition: height .5s cubic-bezier(.32,1.18,.5,1), color .3s; }
 .nav svg { transition: width .5s cubic-bezier(.32,1.18,.5,1), height .5s cubic-bezier(.32,1.18,.5,1); }
 html.nav-small .nav { left: 42px; right: 42px; bottom: calc(6px + var(--safe-bottom)); padding: 4px; border-radius: 28px; }
