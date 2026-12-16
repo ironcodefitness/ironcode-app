@@ -395,3 +395,12 @@ html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 r
   box-shadow: 0 1px 6px rgba(20,30,10,.10); transition: transform .42s cubic-bezier(.3,1.25,.45,1); pointer-events: none; }
 .nav .on { background: transparent !important; box-shadow: none !important; }
 .nav a, .nav button { position: relative; z-index: 1; transition: color .3s; }
+
+/* Edge to edge: no grey side margins. Lists, cards and exercise blocks run to the screen edges;
+   headings, buttons and other controls keep a small inner indent. */
+.screen { padding-left: 0 !important; padding-right: 0 !important; }
+.screen > *:not(.card):not(.list):not(#pe):not(#cprog) { margin-left: 12px !important; margin-right: 12px !important; }
+.screen > .btn.block { width: auto; display: flex; }
+.screen > .card, .screen > .list { margin-left: 0; margin-right: 0; border-radius: 0; box-shadow: none; border-left: 0; border-right: 0; }
+#pe .card, #pe .ex, #cprog .card { border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; }
+#pe .newex, #pe > .muted, #cprog > .muted { margin-left: 12px; margin-right: 12px; }
