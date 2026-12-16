@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "84";
+const VERSION = "85";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -34,7 +34,7 @@ const NO_CACHE = new Set(["me", "login_poll", "preview"]);
 const EDIT_PAGES = new Set(["weights", "trainer", "workout"]); // never redrawn under the user's fingers
 const apiCache = new Map();
 let cacheGen = 0;
-function clearApiCache() { apiCache.clear(); cacheGen++; }
+function clearApiCache() { apiCache.clear(); cacheGen++; if (typeof liveTabs !== "undefined") liveTabs.clear(); }
 function pageOfHash() { return location.hash.replace(/^#\//, "").split(/[/?]/)[0]; }
 async function api(action, data = {}) {
   const key = READ_ACTIONS.has(action) && !NO_CACHE.has(action) ? action + JSON.stringify(data) : null;
@@ -175,7 +175,10 @@ function pillMove(p, to, from, start) {
   const T = 460 + Math.min(4, dist) * 50;
   // Edges in cell units: the front edge runs to the new icon first and the pill stretches over everything
   // between, then the back edge catches up, the pill overshoots, squashes, bounces back and settles.
-  const at = (a, b) => ({ left: `${Math.min(a, b) * PILL_W}%`, right: `${(5 - Math.max(a, b)) * PILL_W}%` });
+  // Edges a..b (in cells) drawn with a transform on the pill that already sits on `to` — no layout per frame.
+  const c = p.parentElement.clientWidth / 6;
+  p.style.transformOrigin = "0 50%";
+  const at = (a, b) => ({ transform: `translateX(${(Math.min(a, b) - to) * c}px) scaleX(${Math.abs(b - a) + 1})` });
   const back = (k) => from + (to - from) * k; // trailing edge position
   p.animate([
     { ...(start ? at(start[0], start[1]) : at(from, from)), easing: "cubic-bezier(.45,0,.55,1)" },
@@ -184,13 +187,7 @@ function pillMove(p, to, from, start) {
     { ...at(to - s * 0.05, to - s * 0.04), offset: 0.8, easing: "ease-in-out" },
     at(to, to),
   ], { duration: T });
-  p.animate([
-    { transform: "scale(1,1)" },
-    { transform: "scale(1,.94)", offset: 0.36 },
-    { transform: "scale(1,1.07)", offset: 0.62 },
-    { transform: "scale(1,.98)", offset: 0.8 },
-    { transform: "scale(1,1)" },
-  ], { duration: T });
+
   if ((to === 0 || to === 5) && dist > 0) {
     const bar = p.closest(".nav");
     if (bar && bar.animate) bar.animate([
@@ -427,11 +424,34 @@ document.addEventListener("focusout", () => setTimeout(() => {
 }, 100));
 if (TG) { try { TG.onEvent("viewportChanged", () => { const a = document.activeElement; if (a && a.matches && a.matches("input, textarea")) a.scrollIntoView({ block: "center" }); }); } catch {} }
 
+// Main sections stay alive like in Instagram: leaving one keeps its page (with everything on it) aside,
+// coming back puts the very same page back instantly — no reload. Any change (save, mark, pay…) or
+// pulling down to refresh clears them, so nothing stale is ever shown.
+const liveTabs = new Map();
+let shownHash = "", shownGen = -1;
+function keepShownTab() {
+  const sc = $app.querySelector(".screen");
+  if (!shownHash || !sc || sc.querySelector(".spin") || shownGen !== cacheGen || !TAB_ORDER.includes(pageOfHashStr(shownHash))) return; // changed since: draw fresh next time
+  liveTabs.set(shownHash, { node: sc, y: STANDALONE ? $app.scrollTop : window.scrollY, sch: pageOfHashStr(shownHash) === "schedule" ? { ...sched } : null });
+}
+function pageOfHashStr(h) { return h.replace(/^#\//, "").split(/[/?]/)[0]; }
 function route() {
   if (!state.me) return boot();
   const [path, query] = location.hash.replace(/^#\//, "").split("?");
   const [page, a] = path.split("/");
   const qs = new URLSearchParams(query || "");
+  if (!quiet && location.hash !== shownHash) keepShownTab();
+  const keep = !quiet && state.me.role === "trainer" && liveTabs.get(location.hash);
+  if (keep && (!keep.sch || keep.sch.day === localToday())) {
+    liveTabs.delete(location.hash);
+    if (keep.sch) Object.assign(sched, keep.sch);
+    $app.replaceChildren(keep.node);
+    $app.insertAdjacentHTML("beforeend", nav(page));
+    shownHash = location.hash; shownGen = cacheGen;
+    if (STANDALONE) $app.scrollTop = keep.y; else window.scrollTo(0, keep.y);
+    return;
+  }
+  shownHash = location.hash; shownGen = cacheGen;
   if (!quiet) scrollToTop();
   if (state.me.role === "guest") return renderGuest();
   if (state.me.role === "client") {
@@ -861,15 +881,18 @@ const tabSnap = {};
       const reach = next ? prog * 0.7 : prog * 0.15;
       const cur = [Math.min(i, i + reach), Math.max(i, i + reach)];
       if (!anim) {
-        pill.getAnimations && pill.getAnimations().forEach((a) => a.cancel());
+        if (!pill._drag && pill.getAnimations) pill.getAnimations().forEach((a) => a.finish());
         pill.style.transition = "none";
-        pillEdges(pill, Math.max(0, cur[0]), Math.min(5, cur[1]));
+        pill.style.transformOrigin = reach >= 0 ? "0 50%" : "100% 50%";
+        pill.style.transform = `scaleX(${1 + Math.abs(reach)})`;
         pill._drag = cur;
       } else {
         const to = Math.abs(x) > W / 2 ? i + (x < 0 ? 1 : -1) : i;
         const st = pill._drag || [i, i]; pill._drag = null;
+        pill.style.transform = "";
         if (to !== i) pillMove(pill, to, i, st);
-        else { pill.style.transition = "left .3s cubic-bezier(.3,1.3,.5,1), right .3s cubic-bezier(.3,1.3,.5,1)"; pillEdges(pill, i, i); }
+        else if (pill.animate) pill.animate([{ transform: `scaleX(${st[1] - st[0] + 1})`, transformOrigin: st[0] < i ? "100% 50%" : "0 50%" }, { transform: "scaleX(1)", transformOrigin: st[0] < i ? "100% 50%" : "0 50%" }],
+          { duration: 320, easing: "cubic-bezier(.3,1.35,.5,1)" });
       }
     }
   };
@@ -893,8 +916,12 @@ const tabSnap = {};
     if (!n) return;
     peek = document.createElement("div");
     peek.className = "pg-peek";
-    peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}<div class="pg-sk"></div><div class="pg-sk"></div><div class="pg-sk short"></div></div>`;
-    document.body.appendChild(peek);
+    const live = liveTabs.get("#/" + n);
+    if (live) { peek.appendChild(live.node); document.body.appendChild(peek); peek.scrollTop = live.y; }
+    else {
+      peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}<div class="pg-sk"></div><div class="pg-sk"></div><div class="pg-sk short"></div></div>`;
+      document.body.appendChild(peek);
+    }
   };
   const finish = (moved) => {
     document.documentElement.classList.remove("paging");
