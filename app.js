@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "82";
+const VERSION = "83";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -171,14 +171,25 @@ function pillMove(p, to, from) {
   p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
   if (to === from || !p.animate) return;
-  const cell = p.parentElement.clientWidth / 6, d = (from - to) * cell, s = Math.sign(to - from), dist = Math.abs(to - from);
-  const T = 420 + Math.min(4, dist) * 45;
+  const s = Math.sign(to - from), dist = Math.abs(to - from);
+  const T = 460 + Math.min(4, dist) * 50;
+  // Edges in cell units: the front edge runs to the new icon first and the pill stretches over everything
+  // between, then the back edge catches up, the pill overshoots, squashes, bounces back and settles.
+  const at = (a, b) => ({ left: `${Math.min(a, b) * PILL_W}%`, right: `${(5 - Math.max(a, b)) * PILL_W}%` });
+  const back = (k) => from + (to - from) * k; // trailing edge position
   p.animate([
-    { transform: `translateX(${d}px) scale(1,1)`, easing: "cubic-bezier(.4,0,.6,1)" },
-    { transform: `translateX(${d * 0.4}px) scale(${1.18 + Math.min(dist, 4) * 0.04},.94)`, offset: 0.38, easing: "cubic-bezier(.2,.7,.4,1)" },
-    { transform: `translateX(${s * cell * 0.1}px) scale(.9,1.07)`, offset: 0.62, easing: "cubic-bezier(.3,0,.5,1)" },
-    { transform: `translateX(${-s * cell * 0.035}px) scale(1.04,.98)`, offset: 0.8, easing: "ease-in-out" },
-    { transform: "translateX(0) scale(1,1)" },
+    { ...at(from, from), easing: "cubic-bezier(.45,0,.55,1)" },
+    { ...at(back(0.12), to), offset: 0.36, easing: "cubic-bezier(.2,.6,.35,1)" },
+    { ...at(to + s * 0.14, to + s * 0.08), offset: 0.62, easing: "cubic-bezier(.3,0,.5,1)" },
+    { ...at(to - s * 0.05, to - s * 0.04), offset: 0.8, easing: "ease-in-out" },
+    at(to, to),
+  ], { duration: T });
+  p.animate([
+    { transform: "scale(1,1)" },
+    { transform: "scale(1,.94)", offset: 0.36 },
+    { transform: "scale(1,1.07)", offset: 0.62 },
+    { transform: "scale(1,.98)", offset: 0.8 },
+    { transform: "scale(1,1)" },
   ], { duration: T });
   if ((to === 0 || to === 5) && dist > 0) {
     const bar = p.closest(".nav");
