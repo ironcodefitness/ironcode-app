@@ -422,3 +422,30 @@ html.nav-small .nav { left: 42px; right: 42px; bottom: calc(6px + var(--safe-bot
 html.nav-small .nav a, html.nav-small .nav button { height: 42px; }
 html.nav-small .nav svg { width: 22px; height: 22px; }
 html.nav-small .nav .pill { border-radius: 22px; }
+
+/* ---------- Glass style (like iPhone): frosted see-through panels over a soft green background ---------- */
+:root { --page-bg:
+  radial-gradient(60% 40% at 0% 0%, rgba(160,205,90,.35), transparent 70%),
+  radial-gradient(50% 35% at 100% 20%, rgba(120,190,170,.28), transparent 70%),
+  radial-gradient(70% 40% at 50% 100%, rgba(200,225,140,.30), transparent 70%),
+  #EEF1EA; }
+html, body { background: var(--page-bg) !important; background-attachment: fixed !important; }
+body::before { background: #EEF1EA !important; }
+html.paging, html.paging body { background: #000 !important; }
+html.paging #app, .pg-peek { background: var(--page-bg) !important; }
+:root { --glass: rgba(255,255,255,.55); --glass-strong: rgba(255,255,255,.72); --glass-line: rgba(255,255,255,.75); }
+.card, .list, .stat, .slot, .ex, .day, .input, .chip, .btn.line, .seg, .search, input.input {
+  background: var(--glass) !important; -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--glass-line) !important;
+  box-shadow: 0 8px 24px rgba(30,45,15,.08), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(0,0,0,.03) !important; }
+.screen > .card, .screen > .list { border-radius: 0 !important; border-left: 0 !important; border-right: 0 !important; }
+.btn:not(.line):not(.soft):not(.dark):not(.danger) { background: linear-gradient(180deg, #6FA332 0%, #4E8A1C 100%) !important; border: 1px solid rgba(255,255,255,.35) !important;
+  box-shadow: 0 8px 20px rgba(78,138,28,.30), inset 0 1px 0 rgba(255,255,255,.45) !important; border-radius: 999px !important; }
+.btn.line, .btn.soft, .btn.danger { border-radius: 999px !important; }
+.btn.soft { background: var(--glass-strong) !important; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid var(--glass-line) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 4px 12px rgba(30,45,15,.06) !important; }
+.btn.dark { border-radius: 999px !important; background: rgba(20,24,18,.85) !important; }
+.chip.on, .seg button.on, .day.on { background: linear-gradient(180deg, #6FA332 0%, #4E8A1C 100%) !important; color: #fff !important;
+  box-shadow: 0 6px 16px rgba(78,138,28,.28), inset 0 1px 0 rgba(255,255,255,.45) !important; border-color: rgba(255,255,255,.35) !important; }
+.seg { border-radius: 999px !important; } .seg button { border-radius: 999px !important; }
+.who { background: rgba(20,24,18,.78) !important; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.12); border-radius: 999px !important; }
+.list > * + * { border-top-color: rgba(0,0,0,.05) !important; }
