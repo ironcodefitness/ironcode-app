@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "64";
+const VERSION = "65";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -835,8 +835,8 @@ function weekCount(d, day) {
 function renderGraph(d) {
   const chips = [];
   for (let dd = d.from; dd <= d.to; dd = addDays(dd, 1)) {
-    const busy = d.trainings.some((t) => t.day === dd && t.people.length);
-    chips.push(`<button class="day ${dd === sched.day ? "on" : ""} ${dd === state.today ? "today" : ""} ${weekdayOf(dd) === 1 ? "mon" : ""}" data-day="${dd}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${busy ? "<i></i>" : '<i style="background:transparent"></i>'}</button>`);
+    // The green dot marks only today.
+    chips.push(`<button class="day ${dd === sched.day ? "on" : ""} ${dd === state.today ? "today" : ""} ${weekdayOf(dd) === 1 ? "mon" : ""}" data-day="${dd}">${DOW_SHORT[weekdayOf(dd)]}<b>${dayNum(dd)}</b>${dd === state.today ? "<i></i>" : '<i style="background:transparent"></i>'}</button>`);
   }
   document.getElementById("sbody").innerHTML = `<div class="rib-m" id="ribm"></div><div class="ribbon" id="ribbon">${chips.join("")}</div><div id="dbody"></div>`;
   const rib = document.getElementById("ribbon"), ribm = document.getElementById("ribm");
