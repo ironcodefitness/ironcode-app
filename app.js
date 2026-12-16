@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "70";
+const VERSION = "71";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -742,17 +742,23 @@ const sched = { day: null, data: null, view: storeGet("schedView") || "graph", j
 function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
 // Bottom bar like Instagram: shrinks while you scroll down, grows back when you scroll up.
 (function navShrink() {
-  let last = 0, raf = 0;
+  // Small while going down or sitting at the bottom; full size again only after a real move up
+  // (not the bounce at the end of the page) or back at the very top.
+  let last = 0, upRun = 0, raf = 0;
   const box = () => (STANDALONE ? $app : document.scrollingElement);
+  const set = (small) => document.documentElement.classList.toggle("nav-small", small);
   const on = () => {
     raf = 0;
-    const y = box().scrollTop, d = y - last;
-    if (Math.abs(d) < 6) return;
-    document.documentElement.classList.toggle("nav-small", d > 0 && y > 30);
+    const b = box(), y = b.scrollTop, max = b.scrollHeight - b.clientHeight;
+    if (y <= 8) { set(false); last = Math.max(0, y); upRun = 0; return; }
+    if (y >= max - 4 || y < 0) { if (max > 40) set(true); last = Math.min(Math.max(y, 0), max); upRun = 0; return; } // bottom or bounce
+    const d = y - last;
     last = y;
+    if (d > 0) { upRun = 0; if (d > 2) set(true); }
+    else if (d < 0) { upRun += -d; if (upRun > 28) set(false); }
   };
   (STANDALONE ? $app : window).addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(on); }, { passive: true });
-  window.addEventListener("hashchange", () => { document.documentElement.classList.remove("nav-small"); last = 0; });
+  window.addEventListener("hashchange", () => { set(false); last = 0; upRun = 0; });
 })();
 
 // Swipe between the main sections like in Instagram: while the finger moves, the current section and the
