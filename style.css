@@ -377,7 +377,6 @@ html, body { overflow-x: clip; }
 .nav a span, .nav button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .nav svg { width: 25px; height: 25px; }
 .nav .on { background: rgba(60,80,30,.10); color: var(--primary); }
-html.nav-small .nav { transform: scale(.84); box-shadow: 0 6px 18px rgba(20,30,10,.12); }
 
 /* Bottom bar: frosted glass like Instagram — light, see-through, blurred and slightly saturated behind */
 .nav { background: rgba(250,251,248,.52); -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
@@ -413,3 +412,14 @@ html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 r
 html.ptr-on #app > .screen { transform: translateY(var(--ptr, 0px)); }
 html.ptr-anim #app > .screen { transition: transform .35s cubic-bezier(.22,.8,.3,1); }
 html.standalone #app { overscroll-behavior-y: none; }
+
+/* Shrinking like Instagram: the bar gets narrower from both sides and a little lower,
+   the icons only slightly smaller — not a flat zoom. Springy, like iOS. */
+.nav { transform: none !important; transition: left .5s cubic-bezier(.32,1.18,.5,1), right .5s cubic-bezier(.32,1.18,.5,1), bottom .5s cubic-bezier(.32,1.18,.5,1), padding .5s cubic-bezier(.32,1.18,.5,1), border-radius .5s, box-shadow .5s; }
+.nav a, .nav button { transition: height .5s cubic-bezier(.32,1.18,.5,1), color .3s; }
+.nav svg { transition: width .5s cubic-bezier(.32,1.18,.5,1), height .5s cubic-bezier(.32,1.18,.5,1); }
+.nav .pill { transition: transform .42s cubic-bezier(.3,1.25,.45,1), border-radius .5s; }
+html.nav-small .nav { left: 42px; right: 42px; bottom: calc(6px + var(--safe-bottom)); padding: 4px; border-radius: 28px; }
+html.nav-small .nav a, html.nav-small .nav button { height: 42px; }
+html.nav-small .nav svg { width: 22px; height: 22px; }
+html.nav-small .nav .pill { border-radius: 22px; }
