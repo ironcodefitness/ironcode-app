@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "79";
+const VERSION = "80";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -825,17 +825,12 @@ const tabSnap = {};
     const tr = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
     $app.style.transition = tr; $app.style.transform = `translate3d(${x}px,0,0)`;
     if (peek) { peek.style.transition = tr; peek.style.transform = `translate3d(${x + (x < 0 ? W + GAP : -(W + GAP))}px,0,0)`; }
-    // The highlight in the bottom bar stretches toward where you swipe and settles on the section you stop at.
+    // Like Instagram: the highlight in the bottom bar does not move while the finger is down, however far you drag.
+    // It moves (stretching from one icon to the other) only once you let go and the new section is chosen.
     const pill = navEl && navEl.querySelector(".pill");
-    if (pill) {
-      const i = TAB_ORDER.indexOf(page), prog = Math.max(-1, Math.min(1, -x / (W + GAP)));
-      if (anim) { const to = Math.round(i + prog); pillMove(pill, to, to === i ? i - Math.sign(prog || 1) : i); }
-      else {
-        // While the finger moves: the front edge leads, the back edge lags — the pill stretches toward the swipe.
-        pill.style.transition = "none";
-        const lead = i + prog * 1.25, lag = i + prog * 0.55;
-        pillEdges(pill, Math.max(0, Math.min(lead, lag)), Math.min(5, Math.max(lead, lag)));
-      }
+    if (pill && anim) {
+      const i = TAB_ORDER.indexOf(page), to = Math.abs(x) > W / 2 ? i + (x < 0 ? 1 : -1) : i;
+      if (to !== i) pillMove(pill, to, i);
     }
   };
   const start = () => {
