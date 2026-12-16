@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "92";
+const VERSION = "93";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,11 +162,13 @@ const I = {
 };
 
 function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
-// The highlighted pill under the active icon, measured frame by frame from Instagram:
-// - to the next icon: a quick soft glide (~0.2 s), stretching a little on the way, no bounce;
-// - further away: a bit longer and it stretches more — the front edge runs ahead, the back edge catches up;
-// - only when it lands on the first or last icon does it hit the bar's edge: it flattens against it for a moment,
-//   springs back, and the bar gives a tiny nudge. In the middle it just settles.
+// The highlighted pill under the active icon — copied from Instagram, measured frame by frame (60 fps):
+// - it keeps its size: it slides as one capsule, it does not stretch across the icons;
+// - every move takes about the same time (~0.26 s) whatever the distance, so a far jump is simply faster;
+//   it starts quickly and slows down softly at the end;
+// - to a neighbour it bulges a tiny bit (≈10 %) at the start of the move;
+// - only on the first and last icon it runs a little past its place into the edge (≈15 % of its width)
+//   and comes back. In the middle it lands without any bounce.
 // Drawn with transforms only (smooth on iPhone). Positions are in cells (6 equal cells).
 const PILL_W = 100 / 6;
 function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
@@ -174,33 +176,22 @@ function pillMove(p, to, from, start) {
   p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
   if (to === from || !p.animate) return;
-  const c = p.parentElement.clientWidth / 6, s = Math.sign(to - from), dist = Math.abs(to - from);
-  p.style.transformOrigin = "0 50%";
-  const box = (left, width) => ({ transform: `translateX(${(left - to) * c}px) scaleX(${width})` }); // left edge & width in cells
-  const span = (a, b) => box(Math.min(a, b), Math.abs(b - a) + 1);
-  const lead = (k) => from + (to - from) * k;
-  const first = start ? span(start[0], start[1]) : span(from, from);
+  const c = p.parentElement.clientWidth / 6, dist = Math.abs(to - from);
+  p.style.transformOrigin = "50% 50%";
+  // position of the pill's centre relative to its place, and its width — in cells
+  const at = (x, w = 1) => ({ transform: `translateX(${(x - to) * c}px) scaleX(${w})` });
+  const first = start ? at((start[0] + start[1]) / 2, start[1] - start[0] + 1) : at(from);
   const edge = to === 0 || to === 5;
-  const T = 210 + (dist - 1) * 60 + (edge ? 120 : 0);
-  const f = edge ? 0.62 : 1; // share of the time spent travelling
-  const frames = [
-    { ...first, offset: 0, easing: "cubic-bezier(.3,.6,.4,1)" },
-    { ...(s > 0 ? span(lead(0.5), lead(0.82)) : span(lead(0.82), lead(0.5))), offset: 0.5 * f, easing: "cubic-bezier(.2,.7,.3,1)" },
-  ];
+  const go = "cubic-bezier(.25,.8,.25,1)";
+  const frames = [{ ...first, offset: 0, easing: go }];
+  if (dist === 1 && !start) frames.push({ ...at(from + (to - from) * 0.3, 1.1), offset: 0.3, easing: go });
   if (edge) {
-    frames.push({ ...(to === 0 ? box(0, 0.9) : box(5.1, 0.9)), offset: f, easing: "cubic-bezier(.3,0,.4,1)" }); // flattened against the edge
-    frames.push({ ...(to === 0 ? box(0, 1.03) : box(4.97, 1.03)), offset: f + (1 - f) * 0.55, easing: "ease-in-out" });
-  }
-  frames.push({ ...span(to, to), offset: 1 });
-  p.animate(frames, { duration: T });
-  if (edge) {
-    const bar = p.closest(".nav");
-    if (bar && bar.animate) bar.animate([
-      { transform: "translateX(0)" },
-      { transform: `translateX(${s * 2.5}px)`, offset: f, easing: "cubic-bezier(.3,0,.4,1)" },
-      { transform: `translateX(${-s * 0.8}px)`, offset: f + (1 - f) * 0.55 },
-      { transform: "translateX(0)" },
-    ], { duration: T });
+    frames.push({ ...at(to + (to === 0 ? -0.15 : 0.15)), offset: 0.62, easing: "cubic-bezier(.3,0,.3,1)" });
+    frames.push({ ...at(to), offset: 1 });
+    p.animate(frames, { duration: 430 });
+  } else {
+    frames.push({ ...at(to), offset: 1 });
+    p.animate(frames, { duration: 260 });
   }
 }
 let navLast = -1;
@@ -895,7 +886,7 @@ const tabSnap = {};
     const pill = navEl && navEl.querySelector(".pill");
     if (pill) {
       const i = TAB_ORDER.indexOf(page), prog = Math.max(-1, Math.min(1, -x / (W + GAP)));
-      const reach = next ? prog * 0.7 : prog * 0.15;
+      const reach = next ? prog * 0.45 : prog * 0.12;
       const cur = [Math.min(i, i + reach), Math.max(i, i + reach)];
       if (!anim) {
         if (!pill._drag && pill.getAnimations) pill.getAnimations().forEach((a) => a.finish());
