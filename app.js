@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "76";
+const VERSION = "77";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -311,32 +311,51 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
 
 // Pull down from the top of any screen to refresh: loads the newest data and the newest version of the app.
 (function pullToRefresh() {
+  // Like Instagram / iPhone: pull the page down, the grey spinner's spokes appear one by one as you pull;
+  // let go past the mark and the page stays a little lowered while the spinner turns, then slides back up.
   const el = document.createElement("div");
   el.className = "ptr";
-  el.innerHTML = `<span class="ptr-c">${svg('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>', 20)}</span>`;
+  el.innerHTML = `<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">${Array.from({ length: 8 }, (_, k) =>
+    `<line x1="16" y1="4" x2="16" y2="10" stroke-width="3" stroke-linecap="round" transform="rotate(${k * 45} 16 16)"/>`).join("")}</svg>`;
   document.body.appendChild(el);
-  let y0 = null, dy = 0, busy = false;
-  const LIMIT = 80;
-  const canStart = () => pageScrollY() <= 0 && !document.querySelector(".overlay") && !document.body.classList.contains("typing");
-  document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; dy = 0; } else y0 = null; }, { passive: true });
+  const spokes = [...el.querySelectorAll("line")];
+  const root = document.documentElement;
+  let y0 = null, d = 0, busy = false;
+  const HOLD = 56, TRIGGER = 72;
+  const canStart = () => pageScrollY() <= 0 && !document.querySelector(".overlay") && !document.body.classList.contains("typing") && !root.classList.contains("paging");
+  const setPull = (px, anim) => {
+    root.classList.toggle("ptr-anim", !!anim);
+    if (px > 0) root.classList.add("ptr-on"); else if (!anim) root.classList.remove("ptr-on");
+    else setTimeout(() => { if (root.style.getPropertyValue("--ptr") === "0px") root.classList.remove("ptr-on", "ptr-anim"); }, 380);
+    root.style.setProperty("--ptr", px + "px");
+    el.style.transform = `translate(-50%, ${Math.max(0, (px - 28) / 2)}px)`;
+    el.style.opacity = px > 6 ? "1" : "0";
+  };
+  const showSpokes = (p) => { const n = Math.round(p * 8); spokes.forEach((l, k) => { l.style.opacity = k < n ? "1" : "0"; }); };
+  document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; d = 0; } else y0 = null; }, { passive: true });
   document.addEventListener("touchmove", (e) => {
-    if (y0 === null) return;
-    dy = e.touches[0].clientY - y0;
-    if (dy <= 0 || pageScrollY() > 0) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
-    const d = Math.min(dy * 0.5, LIMIT);
-    el.classList.add("on");
-    el.classList.toggle("ready", d >= LIMIT * 0.8);
-    el.style.transform = `translate(-50%, ${d}px) rotate(${d * 4}deg)`;
+    if (y0 === null || root.classList.contains("paging")) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || pageScrollY() > 0) { if (d) { d = 0; setPull(0, false); } return; }
+    d = Math.min(130, dy * 0.45); // resistance, like the iPhone rubber band
+    setPull(d, false);
+    showSpokes(Math.min(1, d / TRIGGER));
   }, { passive: true });
   document.addEventListener("touchend", () => {
     if (y0 === null) return;
-    const go = el.classList.contains("ready");
     y0 = null;
-    if (!go) { el.style.transform = ""; el.classList.remove("on", "ready"); return; }
+    if (d < TRIGGER) { d = 0; setPull(0, true); return; }
     busy = true;
+    showSpokes(1);
     el.classList.add("spinning");
-    el.style.transform = `translate(-50%, ${LIMIT * 0.8}px)`;
-    refreshAll().finally(() => { busy = false; el.classList.remove("spinning", "on", "ready"); el.style.transform = ""; });
+    setPull(HOLD, true);
+    const t0 = Date.now();
+    refreshAll().finally(() => {
+      setTimeout(() => {
+        setPull(0, true);
+        setTimeout(() => { el.classList.remove("spinning"); busy = false; d = 0; }, 350);
+      }, Math.max(0, 600 - (Date.now() - t0))); // let the spinner turn at least a moment
+    });
   });
 })();
 // Fresh data (and the newest version of the app, if it was updated) without closing the app.

@@ -304,11 +304,6 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .nav { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
 
 /* pull to refresh */
-.ptr { position: fixed; top: calc(env(safe-area-inset-top, 0px) - 44px); left: 50%; transform: translate(-50%, 0); z-index: 30; opacity: 0; transition: opacity .15s; pointer-events: none; }
-.ptr.on { opacity: 1; }
-.ptr-c { width: 40px; height: 40px; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; color: var(--muted); }
-.ptr.ready .ptr-c { color: var(--primary); }
-.ptr.spinning .ptr-c { animation: sp .7s linear infinite; color: var(--primary); }
 
 /* iPhone home-screen app: the page always fills the whole screen, so the bottom menu sits on the very edge */
 html { height: 100%; height: -webkit-fill-available; }
@@ -321,7 +316,6 @@ html.standalone, html.standalone body { height: 100%; overflow: hidden; overscro
 html.standalone body::before { height: env(safe-area-inset-top, 0px); }
 html.standalone #app { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; bottom: 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
 html.standalone .screen { padding-top: 12px; }
-html.standalone .ptr { top: calc(env(safe-area-inset-top, 0px) - 44px); }
 /* payment: month range picker */
 .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .mcell { height: 50px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--text); font-size: 15px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding: 0; }
@@ -406,3 +400,16 @@ html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 r
 .screen > .card, .screen > .list { margin-left: 0; margin-right: 0; border-radius: 0; box-shadow: none; border-left: 0; border-right: 0; }
 #pe .card, #pe .ex, #cprog .card { border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; }
 #pe .newex, #pe > .muted, #cprog > .muted { margin-left: 12px; margin-right: 12px; }
+
+/* Pull to refresh like Instagram: grey spinner with spokes in the gap above the lowered page */
+.ptr { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 6px); left: 50%; transform: translate(-50%, 0); z-index: 5; opacity: 0; pointer-events: none; color: #8E938A; }
+.ptr line { stroke: currentColor; transition: opacity .08s; }
+.ptr.spinning svg { animation: ptrspin .9s steps(8) infinite; }
+.ptr.spinning line:nth-child(1) { opacity: 1 !important; } .ptr.spinning line:nth-child(2) { opacity: .28 !important; }
+.ptr.spinning line:nth-child(3) { opacity: .35 !important; } .ptr.spinning line:nth-child(4) { opacity: .42 !important; }
+.ptr.spinning line:nth-child(5) { opacity: .5 !important; } .ptr.spinning line:nth-child(6) { opacity: .62 !important; }
+.ptr.spinning line:nth-child(7) { opacity: .75 !important; } .ptr.spinning line:nth-child(8) { opacity: .88 !important; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }
+html.ptr-on #app > .screen { transform: translateY(var(--ptr, 0px)); }
+html.ptr-anim #app > .screen { transition: transform .35s cubic-bezier(.22,.8,.3,1); }
+html.standalone #app { overscroll-behavior-y: none; }
