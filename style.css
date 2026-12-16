@@ -356,7 +356,7 @@ button.free { font: inherit; cursor: pointer; }
    the next section is a second full-screen card; the bottom bar is lifted out and stays on top. */
 html.paging, html.paging body { background: #000; }
 /* Same rounding at the top and the bottom: each page card is inset equally from both ends. */
-:root { --pgclip: inset(0 var(--pgpad, 0px) 0 round 34px); }
+:root { --pgclip: inset(0 var(--pgpad, 0px) 0 round 0 0 34px 34px); }
 html.paging body::before { display: none; }
 html.paging #app { position: relative; z-index: 1; background: var(--bg); clip-path: var(--pgclip); will-change: transform; min-height: 100vh; }
 html.standalone.paging #app { position: fixed; top: 0; bottom: 0; height: auto; min-height: 0; padding-top: env(safe-area-inset-top, 0px); overflow-y: auto; box-sizing: border-box; }
@@ -463,3 +463,7 @@ html.paging body::before { display: block !important; background: #EEF1EA !impor
 /* Pages without anything that scrolls sideways are locked to up/down movement only — they can never drift. */
 body[data-page="settings"], body[data-page="payments"], body[data-page="notes"], body[data-page="broadcast"] { touch-action: pan-y; }
 body[data-page="settings"] #app, body[data-page="payments"] #app, body[data-page="notes"] #app, body[data-page="broadcast"] #app { overflow-x: hidden; touch-action: pan-y; }
+
+/* While swiping, the top of the pages stays square and the gap fades into the top bar colour,
+   so there is no visible line under the status bar — the pages just slide. */
+html.paging, html.paging body { background: linear-gradient(180deg, #EEF1EA 0, #EEF1EA 60px, #D9DFD2 220px, #D6DCCF 100%) !important; }

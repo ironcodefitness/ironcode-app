@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "90";
+const VERSION = "92";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,40 +162,45 @@ const I = {
 };
 
 function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
-// The highlighted pill under the active icon moves like Instagram's: it flies to the new icon, stretching on the way,
-// overshoots and bumps into its place (squashing a little), springs back and settles. If it lands on the first or
-// last icon it knocks against the bar's edge and the bar itself gives a small bounce. Edges are in % of 6 equal cells.
+// The highlighted pill under the active icon, measured frame by frame from Instagram:
+// - to the next icon: a quick soft glide (~0.2 s), stretching a little on the way, no bounce;
+// - further away: a bit longer and it stretches more — the front edge runs ahead, the back edge catches up;
+// - only when it lands on the first or last icon does it hit the bar's edge: it flattens against it for a moment,
+//   springs back, and the bar gives a tiny nudge. In the middle it just settles.
+// Drawn with transforms only (smooth on iPhone). Positions are in cells (6 equal cells).
 const PILL_W = 100 / 6;
 function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
 function pillMove(p, to, from, start) {
   p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
   if (to === from || !p.animate) return;
-  const s = Math.sign(to - from), dist = Math.abs(to - from);
-  const T = 460 + Math.min(4, dist) * 50;
-  // Edges in cell units: the front edge runs to the new icon first and the pill stretches over everything
-  // between, then the back edge catches up, the pill overshoots, squashes, bounces back and settles.
-  // Edges a..b (in cells) drawn with a transform on the pill that already sits on `to` — no layout per frame.
-  const c = p.parentElement.clientWidth / 6;
+  const c = p.parentElement.clientWidth / 6, s = Math.sign(to - from), dist = Math.abs(to - from);
   p.style.transformOrigin = "0 50%";
-  const at = (a, b) => ({ transform: `translateX(${(Math.min(a, b) - to) * c}px) scaleX(${Math.abs(b - a) + 1})` });
-  const back = (k) => from + (to - from) * k; // trailing edge position
-  p.animate([
-    { ...(start ? at(start[0], start[1]) : at(from, from)), easing: "cubic-bezier(.45,0,.55,1)" },
-    { ...at(back(0.12), to), offset: 0.36, easing: "cubic-bezier(.2,.6,.35,1)" },
-    { ...at(to + s * 0.14, to + s * 0.08), offset: 0.62, easing: "cubic-bezier(.3,0,.5,1)" },
-    { ...at(to - s * 0.05, to - s * 0.04), offset: 0.8, easing: "ease-in-out" },
-    at(to, to),
-  ], { duration: T });
-
-  if ((to === 0 || to === 5) && dist > 0) {
+  const box = (left, width) => ({ transform: `translateX(${(left - to) * c}px) scaleX(${width})` }); // left edge & width in cells
+  const span = (a, b) => box(Math.min(a, b), Math.abs(b - a) + 1);
+  const lead = (k) => from + (to - from) * k;
+  const first = start ? span(start[0], start[1]) : span(from, from);
+  const edge = to === 0 || to === 5;
+  const T = 210 + (dist - 1) * 60 + (edge ? 120 : 0);
+  const f = edge ? 0.62 : 1; // share of the time spent travelling
+  const frames = [
+    { ...first, offset: 0, easing: "cubic-bezier(.3,.6,.4,1)" },
+    { ...(s > 0 ? span(lead(0.5), lead(0.82)) : span(lead(0.82), lead(0.5))), offset: 0.5 * f, easing: "cubic-bezier(.2,.7,.3,1)" },
+  ];
+  if (edge) {
+    frames.push({ ...(to === 0 ? box(0, 0.9) : box(5.1, 0.9)), offset: f, easing: "cubic-bezier(.3,0,.4,1)" }); // flattened against the edge
+    frames.push({ ...(to === 0 ? box(0, 1.03) : box(4.97, 1.03)), offset: f + (1 - f) * 0.55, easing: "ease-in-out" });
+  }
+  frames.push({ ...span(to, to), offset: 1 });
+  p.animate(frames, { duration: T });
+  if (edge) {
     const bar = p.closest(".nav");
     if (bar && bar.animate) bar.animate([
-      { transform: "translateX(0) scaleX(1)" },
-      { transform: `translateX(${s * 4}px) scaleX(1.012)`, offset: 0.6, easing: "cubic-bezier(.3,0,.5,1)" },
-      { transform: `translateX(${-s * 1.5}px) scaleX(.996)`, offset: 0.8 },
-      { transform: "translateX(0) scaleX(1)" },
-    ], { duration: T, easing: "ease-out" });
+      { transform: "translateX(0)" },
+      { transform: `translateX(${s * 2.5}px)`, offset: f, easing: "cubic-bezier(.3,0,.4,1)" },
+      { transform: `translateX(${-s * 0.8}px)`, offset: f + (1 - f) * 0.55 },
+      { transform: "translateX(0)" },
+    ], { duration: T });
   }
 }
 let navLast = -1;
