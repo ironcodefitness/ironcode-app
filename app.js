@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "85";
+const VERSION = "86";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -345,6 +345,11 @@ window.boot = boot;
 window.addEventListener("hashchange", () => { closeSheet(); route(); });
 
 // Pull down from the top of any screen to refresh: loads the newest data and the newest version of the app.
+// Only one gesture at a time, like Instagram: a sideways swipe between sections and pulling down to refresh
+// never happen together. Whichever starts first owns the finger until it is lifted.
+let gestureLock = null;
+document.addEventListener("touchend", () => setTimeout(() => { gestureLock = null; }, 0));
+document.addEventListener("touchcancel", () => setTimeout(() => { gestureLock = null; }, 0));
 (function pullToRefresh() {
   // Like Instagram / iPhone: pull the page down, the grey spinner's spokes appear one by one as you pull;
   // let go past the mark and the page stays a little lowered while the spinner turns, then slides back up.
@@ -367,10 +372,15 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
     el.style.opacity = px > 6 ? "1" : "0";
   };
   const showSpokes = (p) => { const n = Math.round(p * 8); spokes.forEach((l, k) => { l.style.opacity = k < n ? "1" : "0"; }); };
-  document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; d = 0; } else y0 = null; }, { passive: true });
+  let x0p = 0;
+  document.addEventListener("touchstart", (e) => { if (!busy && canStart()) { y0 = e.touches[0].clientY; x0p = e.touches[0].clientX; d = 0; } else y0 = null; }, { passive: true });
   document.addEventListener("touchmove", (e) => {
-    if (y0 === null || root.classList.contains("paging")) return;
-    const dy = e.touches[0].clientY - y0;
+    if (y0 === null || root.classList.contains("paging") || gestureLock === "swipe") return;
+    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0p;
+    if (gestureLock !== "ptr") {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > dy) { y0 = null; return; } // sideways first: this is a swipe, not a pull
+      if (dy > 8) gestureLock = "ptr"; else return;
+    }
     if (dy <= 0 || pageScrollY() > 0) { if (d) { d = 0; setPull(0, false); } return; }
     d = Math.min(130, dy * 0.45); // resistance, like the iPhone rubber band
     setPull(d, false);
@@ -379,6 +389,7 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
   document.addEventListener("touchend", () => {
     if (y0 === null) return;
     y0 = null;
+    if (!d) return;
     if (d < TRIGGER) { d = 0; setPull(0, true); return; }
     busy = true;
     showSpokes(1);
@@ -943,9 +954,10 @@ const tabSnap = {};
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
     if (drag === false) return;
+    if (gestureLock === "ptr" && !drag) { drag = false; return; }
     const cx = e.touches[0].clientX, mx = cx - x0, my = e.touches[0].clientY - y0;
     if (drag === null) {
-      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.3) { drag = true; start(); }
+      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.3) { drag = true; gestureLock = "swipe"; start(); }
       else if (Math.abs(my) > 10) { drag = false; return; }
       else return;
     }

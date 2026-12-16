@@ -449,3 +449,8 @@ html.paging #app, .pg-peek { background: var(--page-bg) !important; }
 .seg { border-radius: 999px !important; } .seg button { border-radius: 999px !important; }
 .who { background: rgba(20,24,18,.78) !important; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.12); border-radius: 999px !important; }
 .list > * + * { border-top-color: rgba(0,0,0,.05) !important; }
+
+/* Pages never slide sideways under the finger: nothing may be wider than the screen */
+html.standalone #app { overflow-x: hidden; }
+.screen { overflow-x: clip; }
+.screen > *:not(.card):not(.list):not(#pe):not(#cprog) { max-width: calc(100% - 24px); box-sizing: border-box; }
