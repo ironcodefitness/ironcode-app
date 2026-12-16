@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "83";
+const VERSION = "84";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -167,7 +167,7 @@ function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label=
 // last icon it knocks against the bar's edge and the bar itself gives a small bounce. Edges are in % of 6 equal cells.
 const PILL_W = 100 / 6;
 function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
-function pillMove(p, to, from) {
+function pillMove(p, to, from, start) {
   p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
   if (to === from || !p.animate) return;
@@ -178,7 +178,7 @@ function pillMove(p, to, from) {
   const at = (a, b) => ({ left: `${Math.min(a, b) * PILL_W}%`, right: `${(5 - Math.max(a, b)) * PILL_W}%` });
   const back = (k) => from + (to - from) * k; // trailing edge position
   p.animate([
-    { ...at(from, from), easing: "cubic-bezier(.45,0,.55,1)" },
+    { ...(start ? at(start[0], start[1]) : at(from, from)), easing: "cubic-bezier(.45,0,.55,1)" },
     { ...at(back(0.12), to), offset: 0.36, easing: "cubic-bezier(.2,.6,.35,1)" },
     { ...at(to + s * 0.14, to + s * 0.08), offset: 0.62, easing: "cubic-bezier(.3,0,.5,1)" },
     { ...at(to - s * 0.05, to - s * 0.04), offset: 0.8, easing: "ease-in-out" },
@@ -853,12 +853,24 @@ const tabSnap = {};
     const tr = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
     $app.style.transition = tr; $app.style.transform = `translate3d(${x}px,0,0)`;
     if (peek) { peek.style.transition = tr; peek.style.transform = `translate3d(${x + (x < 0 ? W + GAP : -(W + GAP))}px,0,0)`; }
-    // Like Instagram: the highlight in the bottom bar does not move while the finger is down, however far you drag.
-    // It moves (stretching from one icon to the other) only once you let go and the new section is chosen.
+    // Like Instagram: while the finger is down the highlight stays on its icon but stretches toward the swipe
+    // (its far edge reaches out, the near edge holds). On release it flies over to the new icon, or shrinks back.
     const pill = navEl && navEl.querySelector(".pill");
-    if (pill && anim) {
-      const i = TAB_ORDER.indexOf(page), to = Math.abs(x) > W / 2 ? i + (x < 0 ? 1 : -1) : i;
-      if (to !== i) pillMove(pill, to, i);
+    if (pill) {
+      const i = TAB_ORDER.indexOf(page), prog = Math.max(-1, Math.min(1, -x / (W + GAP)));
+      const reach = next ? prog * 0.7 : prog * 0.15;
+      const cur = [Math.min(i, i + reach), Math.max(i, i + reach)];
+      if (!anim) {
+        pill.getAnimations && pill.getAnimations().forEach((a) => a.cancel());
+        pill.style.transition = "none";
+        pillEdges(pill, Math.max(0, cur[0]), Math.min(5, cur[1]));
+        pill._drag = cur;
+      } else {
+        const to = Math.abs(x) > W / 2 ? i + (x < 0 ? 1 : -1) : i;
+        const st = pill._drag || [i, i]; pill._drag = null;
+        if (to !== i) pillMove(pill, to, i, st);
+        else { pill.style.transition = "left .3s cubic-bezier(.3,1.3,.5,1), right .3s cubic-bezier(.3,1.3,.5,1)"; pillEdges(pill, i, i); }
+      }
     }
   };
   const start = () => {
