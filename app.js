@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "93";
+const VERSION = "94";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -186,7 +186,8 @@ function pillMove(p, to, from, start) {
   const frames = [{ ...first, offset: 0, easing: go }];
   if (dist === 1 && !start) frames.push({ ...at(from + (to - from) * 0.3, 1.1), offset: 0.3, easing: go });
   if (edge) {
-    frames.push({ ...at(to + (to === 0 ? -0.15 : 0.15)), offset: 0.62, easing: "cubic-bezier(.3,0,.3,1)" });
+    const w = 0.86, sq = (1 - w) / 2; // flattened against the end of the bar, never past it
+    frames.push({ ...at(to + (to === 0 ? -sq : sq), w), offset: 0.62, easing: "cubic-bezier(.3,0,.3,1)" });
     frames.push({ ...at(to), offset: 1 });
     p.animate(frames, { duration: 430 });
   } else {
@@ -197,7 +198,7 @@ function pillMove(p, to, from, start) {
 let navLast = -1;
 function nav(active) {
   const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
-  const moreOn = ["payments", "notes", "broadcast", "settings"].includes(active);
+  const moreOn = ["more", "payments", "notes", "broadcast", "settings"].includes(active);
   const idx = moreOn ? 5 : Math.max(0, items.findIndex(([k]) => k === active));
   const from = navLast < 0 ? idx : navLast;
   navLast = idx;
@@ -205,7 +206,7 @@ function nav(active) {
     const p = document.querySelector("#app .nav .pill"); if (p) pillMove(p, idx, from);
   }));
   return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(5 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
-    <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()" aria-label="Ещё">${I.more}<span>Ещё</span></button></div></nav>`;
+    <a href="#/more" class="${moreOn ? "on" : ""}" aria-label="Ещё">${I.gear}<span>Ещё</span></a></div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
 function title(h, sub = "", right = "") { return `<div class="title"><div><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${right}</div>`; }
@@ -260,18 +261,18 @@ async function copyText(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); }
   catch { await promptSheet("Скопируйте", text, "", "Готово"); }
 }
-window.moreSheet = function () {
-  const sh = openSheet(`${sheetHead("Ещё")}<div class="grid2">
+// «Ещё»: its own section (the gear in the bottom bar), opened as a full page.
+async function moreScreen() {
+  $app.innerHTML = `<div class="screen">${title("Ещё")}<div class="grid2">
     <a class="tile" href="#/payments">${I.card}Абонементы</a><a class="tile" href="#/notes">${I.note}Заметки</a>
     <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a>
-    <button class="tile" id="share" style="grid-column:1/-1">${svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>')}Поделиться ссылкой для клиентов</button></div><div class="dim" style="text-align:center;font-size:12px;margin-top:14px">версия ${VERSION}</div>`);
-  sh.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeSheet));
-  sh.querySelector("#share").onclick = async () => {
+    <button class="tile" id="share" style="grid-column:1/-1">${svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>')}Поделиться ссылкой для клиентов</button></div></div>${nav("more")}`;
+  $app.querySelector("#share").onclick = async () => {
     const url = `https://t.me/${state.me.bot_username || "ironcodefitness_bot"}`;
     if (navigator.share) { try { await navigator.share({ url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
     copyText(url, "Ссылка скопирована — вставьте её в любой чат");
   };
-};
+}
 
 // ---------- login ----------
 function isStandalone() { return window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches; }
@@ -414,7 +415,9 @@ async function refreshAll() {
   try { state.me = await api("me"); state.today = state.me.today || state.today; }
   catch (e) { if (e.auth) return boot(); toast(e.message); return; }
   const y = pageScrollY();
-  await route();
+  quiet = true; let pr;
+  try { pr = route(); } finally { quiet = false; }
+  await pr;
   if (y) { if (STANDALONE) $app.scrollTop = y; else window.scrollTo(0, y); }
 }
 // Keep the field being typed in visible above the keyboard.
@@ -479,6 +482,7 @@ function route() {
     case "notes": return notesScreen();
     case "broadcast": return broadcastScreen(a);
     case "settings": return settingsScreen();
+    case "more": return moreScreen();
     case "preview": return previewScreen(Number(a));
     default: return todayScreen();
   }
@@ -849,8 +853,8 @@ function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "
 // Swipe between the main sections like in Instagram: while the finger moves, the current section and the
 // next one are both visible side by side, and you can drag back and forth. The neighbour is drawn from its
 // last look (saved every time a section finishes drawing). Strips that scroll sideways keep their own swipe.
-const TAB_ORDER = ["today", "clients", "schedule", "weights", "trainer"];
-const TAB_NAMES = { today: "Главная", clients: "Клиенты", schedule: "Расписание", weights: "Веса", trainer: "Тренер" };
+const TAB_ORDER = ["today", "clients", "schedule", "weights", "trainer", "more"];
+const TAB_NAMES = { today: "Главная", clients: "Клиенты", schedule: "Расписание", weights: "Веса", trainer: "Тренер", more: "Ещё" };
 const tabSnap = {};
 (function snapTabs() {
   let t = 0;
