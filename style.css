@@ -454,3 +454,7 @@ html.paging #app, .pg-peek { background: var(--page-bg) !important; }
 html.standalone #app { overflow-x: hidden; }
 .screen { overflow-x: clip; }
 .screen > *:not(.card):not(.list):not(#pe):not(#cprog) { max-width: calc(100% - 24px); box-sizing: border-box; }
+
+/* Swipe between sections without the black: light gap between the pages, the top bar keeps its usual colour */
+html.paging, html.paging body { background: #D6DCCF !important; }
+html.paging body::before { display: block !important; background: #EEF1EA !important; }

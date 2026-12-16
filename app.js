@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "86";
+const VERSION = "87";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -917,7 +917,6 @@ const tabSnap = {};
     navEl = $app.querySelector(".nav");
     if (navEl) document.body.appendChild(navEl);
     document.documentElement.classList.add("paging");
-    const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = "#000000";
   };
   const ensurePeek = (dir) => {
     const n = TAB_ORDER[TAB_ORDER.indexOf(page) + dir] || null;
@@ -936,7 +935,6 @@ const tabSnap = {};
   };
   const finish = (moved) => {
     document.documentElement.classList.remove("paging");
-    const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = "#EEF1EA";
     $app.style.transition = $app.style.transform = "";
     if (navEl && navEl.parentNode === document.body) {
       if ($app.querySelector(".nav")) navEl.remove(); else $app.appendChild(navEl); // the section may have redrawn meanwhile
