@@ -386,7 +386,7 @@ html.nav-small .nav { box-shadow: 0 6px 20px rgba(20,30,10,.14), inset 0 1px 0 r
 
 /* Sliding highlight in the bottom bar */
 .nav .in { position: relative; }
-.nav .pill { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / 6); border-radius: 26px; background: rgba(255,255,255,.72);
+.nav .pill { position: absolute; top: 0; bottom: 0; left: 0; right: calc(100% * 5 / 6); border-radius: 26px; background: rgba(255,255,255,.72);
   box-shadow: 0 1px 6px rgba(20,30,10,.10); transition: transform .42s cubic-bezier(.3,1.25,.45,1); pointer-events: none; }
 .nav .on { background: transparent !important; box-shadow: none !important; }
 .nav a, .nav button { position: relative; z-index: 1; transition: color .3s; }
@@ -418,7 +418,6 @@ html.standalone #app { overscroll-behavior-y: none; }
 .nav { transform: none !important; transition: left .5s cubic-bezier(.32,1.18,.5,1), right .5s cubic-bezier(.32,1.18,.5,1), bottom .5s cubic-bezier(.32,1.18,.5,1), padding .5s cubic-bezier(.32,1.18,.5,1), border-radius .5s, box-shadow .5s; }
 .nav a, .nav button { transition: height .5s cubic-bezier(.32,1.18,.5,1), color .3s; }
 .nav svg { transition: width .5s cubic-bezier(.32,1.18,.5,1), height .5s cubic-bezier(.32,1.18,.5,1); }
-.nav .pill { transition: transform .42s cubic-bezier(.3,1.25,.45,1), border-radius .5s; }
 html.nav-small .nav { left: 42px; right: 42px; bottom: calc(6px + var(--safe-bottom)); padding: 4px; border-radius: 28px; }
 html.nav-small .nav a, html.nav-small .nav button { height: 42px; }
 html.nav-small .nav svg { width: 22px; height: 22px; }

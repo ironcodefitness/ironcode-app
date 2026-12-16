@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "78";
+const VERSION = "79";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,7 +162,17 @@ const I = {
 };
 
 function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label="Загрузка"></div>'; }
-// The highlighted pill under the active icon glides from the previous section to the new one.
+// The highlighted pill under the active icon moves like Instagram's: the front edge runs ahead, the pill
+// stretches over both icons, then the back edge catches up. Edges are set in % of the bar (6 equal cells).
+const PILL_W = 100 / 6;
+function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
+function pillMove(p, to, from) {
+  const fwd = to > from, ease = "cubic-bezier(.3,.9,.25,1)";
+  p.style.transition = fwd
+    ? `right .26s ${ease}, left .34s ${ease} .08s, border-radius .5s, background .3s`
+    : `left .26s ${ease}, right .34s ${ease} .08s, border-radius .5s, background .3s`;
+  pillEdges(p, to, to);
+}
 let navLast = -1;
 function nav(active) {
   const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
@@ -171,9 +181,9 @@ function nav(active) {
   const from = navLast < 0 ? idx : navLast;
   navLast = idx;
   if (from !== idx) requestAnimationFrame(() => requestAnimationFrame(() => {
-    const p = document.querySelector("#app .nav .pill"); if (p) p.style.transform = `translateX(${idx * 100}%)`;
+    const p = document.querySelector("#app .nav .pill"); if (p) pillMove(p, idx, from);
   }));
-  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="transform:translateX(${from * 100}%)"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
+  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(5 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
     <button type="button" class="${moreOn ? "on" : ""}" onclick="moreSheet()" aria-label="Ещё">${I.more}<span>Ещё</span></button></div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
@@ -819,9 +829,13 @@ const tabSnap = {};
     const pill = navEl && navEl.querySelector(".pill");
     if (pill) {
       const i = TAB_ORDER.indexOf(page), prog = Math.max(-1, Math.min(1, -x / (W + GAP)));
-      const stretch = 1 + Math.min(0.35, Math.abs(prog) * 0.7 * (1 - Math.abs(prog)) * 2);
-      pill.style.transition = anim ? "transform .32s cubic-bezier(.22,.8,.3,1)" : "none";
-      pill.style.transform = `translateX(${(i + prog) * 100}%) scaleX(${anim ? 1 : stretch})`;
+      if (anim) { const to = Math.round(i + prog); pillMove(pill, to, to === i ? i - Math.sign(prog || 1) : i); }
+      else {
+        // While the finger moves: the front edge leads, the back edge lags — the pill stretches toward the swipe.
+        pill.style.transition = "none";
+        const lead = i + prog * 1.25, lag = i + prog * 0.55;
+        pillEdges(pill, Math.max(0, Math.min(lead, lag)), Math.min(5, Math.max(lead, lag)));
+      }
     }
   };
   const start = () => {
