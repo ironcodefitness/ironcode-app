@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "66";
+const VERSION = "67";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -732,64 +732,116 @@ function rulesSheet(id, rules, done) {
 const sched = { day: null, data: null, view: storeGet("schedView") || "graph", jump: true };
 // Today's date on this phone (the app may stay open for days without reloading).
 function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
-// Swipe left / right anywhere on a main section to go to the next / previous tab (like Instagram).
-// The page follows the finger; strips that scroll sideways (dates, clients) and text fields keep their own swipe.
+// Swipe between the main sections like in Instagram: while the finger moves, the current section and the
+// next one are both visible side by side, and you can drag back and forth. The neighbour is drawn from its
+// last look (saved every time a section finishes drawing). Strips that scroll sideways keep their own swipe.
 const TAB_ORDER = ["today", "clients", "schedule", "weights", "trainer"];
+const TAB_NAMES = { today: "Главная", clients: "Клиенты", schedule: "Расписание", weights: "Веса", trainer: "Тренер" };
+const tabSnap = {};
+(function snapTabs() {
+  let t = 0;
+  new MutationObserver(() => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const pg = pageOfHash(), sc = $app.querySelector(".screen");
+      if (!TAB_ORDER.includes(pg) || !sc || sc.querySelector(".spin") || document.documentElement.classList.contains("paging")) return;
+      tabSnap[pg] = sc.outerHTML.replace(/ id="/g, ' data-sid="');
+    }, 350);
+  }).observe($app, { childList: true, subtree: true });
+})();
 (function tabSwipe() {
-  let x0 = 0, y0 = 0, dx = 0, drag = null, scr = null, page = "";
+  const GAP = 10;
+  let x0 = 0, y0 = 0, dx = 0, drag = false, scr = null, page = "", peek = null, next = null, W = 0, lastX = 0, lastT = 0, vel = 0;
   const scrollsX = (el) => {
     for (; el && el !== $app; el = el.parentElement) {
-      if (/INPUT|TEXTAREA|SELECT/.test(el.tagName) && el === document.activeElement) return true; // typing: leave the field alone
+      if (/INPUT|TEXTAREA|SELECT/.test(el.tagName) && el === document.activeElement) return true;
       const ox = getComputedStyle(el).overflowX;
       if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return true;
     }
     return false;
   };
+  const place = (x, anim) => {
+    const tr = anim ? "transform .3s cubic-bezier(.22,.8,.3,1)" : "none";
+    scr.style.transition = tr; scr.style.transform = `translate3d(${x}px,0,0)`;
+    if (peek) { peek.style.transition = tr; peek.style.transform = `translate3d(${x + (x < 0 ? W + GAP : -(W + GAP))}px,0,0)`; }
+  };
+  const start = () => {
+    W = window.innerWidth;
+    const i = TAB_ORDER.indexOf(page);
+    next = null;
+    document.documentElement.classList.add("paging");
+    scr.classList.add("pg-cur");
+    // Round the visible part of the current section like a card.
+    const box = STANDALONE ? $app : document.scrollingElement;
+    const top = Math.max(0, box.scrollTop - scr.offsetTop), vis = box.clientHeight || window.innerHeight;
+    scr.style.clipPath = `inset(${top}px 0 ${Math.max(0, scr.offsetHeight - top - vis)}px 0 round 26px)`;
+    void i;
+  };
+  const ensurePeek = (dir) => {
+    const i = TAB_ORDER.indexOf(page), n = TAB_ORDER[i + dir] || null;
+    if (n === next && (peek || !n)) return;
+    next = n;
+    if (peek) { peek.remove(); peek = null; }
+    if (!n) return;
+    peek = document.createElement("div");
+    peek.className = "pg-peek";
+    peek.innerHTML = tabSnap[n] || `<div class="screen">${title(TAB_NAMES[n])}</div>`;
+    document.body.appendChild(peek);
+  };
+  const cleanup = () => {
+    document.documentElement.classList.remove("paging");
+    if (scr) { scr.style.transition = scr.style.transform = scr.style.clipPath = ""; scr.classList.remove("pg-cur"); }
+    if (peek) { peek.remove(); peek = null; }
+    drag = false;
+  };
   document.addEventListener("touchstart", (e) => {
     drag = false;
-    if (!state.me || state.me.role !== "trainer" || e.touches.length !== 1) return;
+    if (!state.me || state.me.role !== "trainer" || e.touches.length !== 1 || peek) return;
     page = pageOfHash();
     if (!TAB_ORDER.includes(page) || document.querySelector(".overlay") || scrollsX(e.target)) return;
     scr = $app.querySelector(".screen");
     if (!scr) return;
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; drag = null;
+    x0 = lastX = e.touches[0].clientX; y0 = e.touches[0].clientY; lastT = performance.now(); dx = 0; vel = 0; drag = null;
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
     if (drag === false) return;
-    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    const cx = e.touches[0].clientX, mx = cx - x0, my = e.touches[0].clientY - y0;
     if (drag === null) {
-      if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.5) drag = true;
+      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.3) { drag = true; start(); }
       else if (Math.abs(my) > 10) { drag = false; return; }
       else return;
     }
     e.preventDefault();
-    const i = TAB_ORDER.indexOf(page), next = TAB_ORDER[i + (mx < 0 ? 1 : -1)];
-    dx = next ? mx : mx * 0.25; // at the first / last tab the page only gives a little
-    scr.style.transition = "none";
-    scr.style.transform = `translateX(${dx}px)`;
-    scr.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 700));
+    const now = performance.now();
+    vel = (cx - lastX) / Math.max(1, now - lastT); lastX = cx; lastT = now;
+    ensurePeek(mx < 0 ? 1 : -1);
+    dx = next ? mx : mx * 0.25; // first / last section: only a little give
+    place(dx, false);
   }, { passive: false });
   const end = () => {
     if (!drag) { drag = false; return; }
     drag = false;
-    const i = TAB_ORDER.indexOf(page), next = TAB_ORDER[i + (dx < 0 ? 1 : -1)];
-    scr.style.transition = "transform .18s ease-out, opacity .18s ease-out";
-    if (!next || Math.abs(dx) < 70) { scr.style.transform = ""; scr.style.opacity = ""; return; }
-    scr.style.transform = `translateX(${dx < 0 ? "-100%" : "100%"})`;
-    scr.style.opacity = "0";
-    const dir = dx < 0 ? "r" : "l", old = scr;
+    const go = next && (Math.abs(dx) > W * 0.3 || (Math.abs(vel) > 0.35 && Math.sign(vel) === Math.sign(dx)));
+    if (!go) { place(0, true); setTimeout(cleanup, 310); return; }
+    const target = next, old = scr, p = peek;
+    place(dx < 0 ? -(W + GAP) : W + GAP, true);
     setTimeout(() => {
-      if (next === "schedule") { state.today = localToday(); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true; }
-      location.hash = "#/" + next;
-      // The new section slides in from the side it was swiped from.
+      if (target === "schedule") { state.today = localToday(); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true; }
+      location.hash = "#/" + target;
+      // Keep the preview on top until the real section has drawn, then remove it — no flash.
       let n = 0;
       const look = () => {
         const s2 = $app.querySelector(".screen");
-        if (s2 && s2 !== old) { s2.classList.add("tab-in-" + dir); return; }
-        if (++n < 60) requestAnimationFrame(look);
+        if ((s2 && s2 !== old && !s2.querySelector(".spin")) || ++n > 90) {
+          document.documentElement.classList.remove("paging");
+          if (old) { old.style.transition = old.style.transform = old.style.clipPath = ""; old.classList.remove("pg-cur"); }
+          requestAnimationFrame(() => { if (p) p.remove(); if (peek === p) peek = null; });
+          return;
+        }
+        requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
-    }, 170);
+    }, 300);
   };
   document.addEventListener("touchend", end);
   document.addEventListener("touchcancel", end);
