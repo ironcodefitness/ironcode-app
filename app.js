@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "87";
+const VERSION = "88";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -451,6 +451,7 @@ function route() {
   const [path, query] = location.hash.replace(/^#\//, "").split("?");
   const [page, a] = path.split("/");
   const qs = new URLSearchParams(query || "");
+  document.body.dataset.page = page || "";
   if (!quiet && location.hash !== shownHash) keepShownTab();
   const keep = !quiet && state.me.role === "trainer" && liveTabs.get(location.hash);
   if (keep && (!keep.sch || keep.sch.day === localToday())) {

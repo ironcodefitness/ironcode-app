@@ -458,3 +458,7 @@ html.standalone #app { overflow-x: hidden; }
 /* Swipe between sections without the black: light gap between the pages, the top bar keeps its usual colour */
 html.paging, html.paging body { background: #D6DCCF !important; }
 html.paging body::before { display: block !important; background: #EEF1EA !important; }
+
+/* Pages without anything that scrolls sideways are locked to up/down movement only — they can never drift. */
+body[data-page="settings"], body[data-page="payments"], body[data-page="notes"], body[data-page="broadcast"] { touch-action: pan-y; }
+body[data-page="settings"] #app, body[data-page="payments"] #app, body[data-page="notes"] #app, body[data-page="broadcast"] #app { overflow-x: hidden; touch-action: pan-y; }
