@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "99";
+const VERSION = "100";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -243,34 +243,46 @@ function closeSheet() {
   const sh = ov.querySelector(".sheet");
   ov.className = "overlay-out";
   const y = sh.getBoundingClientRect().height + 40;
-  sh.style.transition = "transform .26s cubic-bezier(.4,0,1,1)";
+  sh.style.transition = "transform .3s cubic-bezier(.32,.72,0,1)";
   sh.style.transform = `translateY(${y}px)`;
-  ov.style.transition = "opacity .26s ease"; ov.style.opacity = "0";
-  setTimeout(() => ov.remove(), 270);
+  ov.style.transition = "opacity .3s ease"; ov.style.opacity = "0";
+  setTimeout(() => ov.remove(), 310);
 }
-// Drag the sheet down with a finger, like iOS. Far enough or fast enough closes it, otherwise it springs back.
+// The sheet follows the finger up and down, like iOS. The page behind fades in as it goes down.
+// Pulled far or flicked down: it closes. Let go higher up: it springs back.
 function sheetDrag(ov, sh) {
-  let y0 = 0, x0 = 0, t0 = 0, dy = 0, on = false, decided = false, last = [];
+  let y0 = 0, x0 = 0, py = 0, dy = 0, on = false, dead = false, last = [];
+  const paint = () => {
+    const h = sh.offsetHeight || 1;
+    const shown = dy >= 0 ? dy : -Math.pow(-dy, 0.72); // above the top it gives a little, like rubber
+    sh.style.transform = `translateY(${shown}px)`;
+    const k = 1 - Math.min(1, Math.max(0, dy) / h);
+    ov.style.backgroundColor = `rgba(18,20,17,${(0.42 * k).toFixed(3)})`;
+    const blur = `blur(${(4 * k).toFixed(2)}px)`;
+    ov.style.backdropFilter = blur; ov.style.webkitBackdropFilter = blur;
+  };
   sh.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 1) return;
-    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = Date.now(); dy = 0; on = false; decided = false; last = [[t0, y0]];
+    if (e.touches.length !== 1) { dead = true; return; }
+    y0 = py = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; on = false; dead = false; last = [[Date.now(), y0]];
   }, { passive: true });
   sh.addEventListener("touchmove", (e) => {
+    if (dead) return;
     const y = e.touches[0].clientY, x = e.touches[0].clientX;
-    if (!decided) {
-      if (Math.abs(y - y0) < 6 && Math.abs(x - x0) < 6) return;
-      decided = true;
-      // Only a downward pull that starts when the sheet is scrolled to the top moves the sheet.
-      const inner = e.target.closest && e.target.closest("textarea, .chips, [data-noswipe]");
-      on = y > y0 && Math.abs(y - y0) > Math.abs(x - x0) && sh.scrollTop <= 0 && !inner;
-      if (on) { y0 = y; sh.style.transition = "none"; ov.style.transition = "none"; }
+    if (!on) {
+      if (Math.abs(x - x0) > 10 && Math.abs(x - x0) > Math.abs(y - y0)) { dead = true; return; } // sideways: chips etc.
+      const down = y > py, flat = sh.scrollHeight <= sh.clientHeight + 1;
+      const inner = e.target.closest && e.target.closest("textarea, [data-noswipe]");
+      // Take over when pulling down from the top of the content (also mid-gesture after scrolling up to the top),
+      // or any vertical pull when the sheet has nothing to scroll.
+      if (!inner && sh.scrollTop <= 0 && Math.abs(y - y0) > 4 && (down || flat)) {
+        on = true; y0 = y; sh.style.transition = "none"; ov.style.transition = "none";
+      }
+      py = y;
+      if (!on) return;
     }
-    if (!on) return;
     e.preventDefault();
-    dy = Math.max(0, y - y0);
-    const h = sh.offsetHeight || 1;
-    sh.style.transform = `translateY(${dy}px)`;
-    ov.style.backgroundColor = `rgba(18,20,17,${(0.42 * (1 - Math.min(1, dy / h))).toFixed(3)})`;
+    dy = y - y0;
+    paint();
     last.push([Date.now(), y]); if (last.length > 5) last.shift();
   }, { passive: false });
   const end = () => {
@@ -278,13 +290,11 @@ function sheetDrag(ov, sh) {
     on = false;
     const [ta, ya] = last[0], [tb, yb] = last[last.length - 1];
     const v = tb > ta ? (yb - ya) / (tb - ta) : 0; // px per ms, positive = down
-    if (dy > Math.min(140, sh.offsetHeight * 0.35) || v > 0.6) {
-      ov.style.backgroundColor = "";
-      dismissSheet();
-    } else {
-      sh.style.transition = "transform .42s cubic-bezier(.2,.9,.25,1.05)"; sh.style.transform = "";
-      ov.style.transition = "background-color .3s ease"; ov.style.backgroundColor = "";
-    }
+    const close = v > 0.5 || (v > -0.3 && dy > Math.min(160, sh.offsetHeight * 0.4));
+    if (close) { dismissSheet(); return; }
+    sh.style.transition = "transform .45s cubic-bezier(.2,.9,.25,1.04)"; sh.style.transform = "";
+    ov.style.transition = "background-color .35s ease, backdrop-filter .35s ease, -webkit-backdrop-filter .35s ease";
+    ov.style.backgroundColor = ""; ov.style.backdropFilter = ""; ov.style.webkitBackdropFilter = "";
   };
   sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
 }
