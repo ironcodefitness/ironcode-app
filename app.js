@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "112";
+const VERSION = "113";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -249,9 +249,21 @@ function watchWho() {
   if (!who || !bar || typeof IntersectionObserver === "undefined") return;
   whoObs = new IntersectionObserver(([e]) => {
     const top = e.rootBounds ? e.rootBounds.top : 0;
-    bar.classList.toggle("show", !e.isIntersecting && e.boundingClientRect.top < top);
+    bar.classList.toggle("show", (!e.isIntersecting && e.boundingClientRect.top < top) || hiddenByKeyboard(who));
   }, { root: STANDALONE ? $app : null });
   whoObs.observe(who);
+}
+// The iPhone keyboard pushes the whole screen up (the top part goes off the glass). The name bar moves down by the same
+// amount so it stays at the visible top, and shows when the big name plate is pushed off.
+function kbShift() { return window.visualViewport ? Math.max(0, Math.round(visualViewport.offsetTop)) : 0; }
+function hiddenByKeyboard(who) { const y = kbShift(); return y > 0 && who.getBoundingClientRect().bottom < y + 8; }
+if (window.visualViewport) {
+  const onVV = () => {
+    document.documentElement.style.setProperty("--kb-shift", kbShift() + "px");
+    const who = $app.querySelector(".who"), bar = $app.querySelector(".whobar");
+    if (who && bar && hiddenByKeyboard(who)) bar.classList.add("show");
+  };
+  visualViewport.addEventListener("resize", onVV); visualViewport.addEventListener("scroll", onVV);
 }
 const IB = (id, icon, label, cls = "") => `<button class="ib ${cls}" id="${id}" aria-label="${label}">${icon}</button>`;
 
