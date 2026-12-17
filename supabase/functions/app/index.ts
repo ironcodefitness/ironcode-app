@@ -76,10 +76,10 @@ async function getSettings() {
 }
 function priceOf(c: any, prices: any) {
   if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") return 0;
-  // A personal price set by the trainer replaces the tariff price (and the nutrition add-on) for this client.
-  if (c.custom_price !== null && c.custom_price !== undefined) return Number(c.custom_price) || 0;
+  // A personal price set by the trainer replaces the tariff price; nutrition is a separate monthly add-on on top.
   let base = 0;
-  if (c.tariff === "pack") base = c.pack_size === 8 ? prices.pack8 : prices.pack12;
+  if (c.custom_price !== null && c.custom_price !== undefined) base = Number(c.custom_price) || 0;
+  else if (c.tariff === "pack") base = c.pack_size === 8 ? prices.pack8 : prices.pack12;
   else base = prices[c.tariff] ?? 0;
   return base + (c.nutrition ? prices.nutrition : 0);
 }

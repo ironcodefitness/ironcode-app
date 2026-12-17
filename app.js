@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "100";
+const VERSION = "102";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -227,6 +227,8 @@ function openSheet(html) {
   ov.addEventListener("click", (e) => { if (e.target === ov) dismissSheet(); });
   ov.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeSheet);
   sheetDrag(ov, sh);
+  const fit = () => { sh.style.touchAction = sh.scrollHeight <= sh.clientHeight + 1 ? "pan-x" : ""; };
+  requestAnimationFrame(fit); setTimeout(fit, 450);
   return sh;
 }
 // Closing by tapping outside or swiping down works like the sheet's own "close"/"no" button.
@@ -269,16 +271,12 @@ function sheetDrag(ov, sh) {
     if (dead) return;
     const y = e.touches[0].clientY, x = e.touches[0].clientX;
     if (!on) {
-      if (Math.abs(x - x0) > 10 && Math.abs(x - x0) > Math.abs(y - y0)) { dead = true; return; } // sideways: chips etc.
-      const down = y > py, flat = sh.scrollHeight <= sh.clientHeight + 1;
+      // Decide on the very first move: iPhone ignores a late "stop scrolling", so the sheet must take the finger at once.
+      if (Math.abs(x - x0) > Math.abs(y - y0)) { dead = true; return; } // sideways: chips etc.
+      const flat = sh.scrollHeight <= sh.clientHeight + 1;
       const inner = e.target.closest && e.target.closest("textarea, [data-noswipe]");
-      // Take over when pulling down from the top of the content (also mid-gesture after scrolling up to the top),
-      // or any vertical pull when the sheet has nothing to scroll.
-      if (!inner && sh.scrollTop <= 0 && Math.abs(y - y0) > 4 && (down || flat)) {
-        on = true; y0 = y; sh.style.transition = "none"; ov.style.transition = "none";
-      }
-      py = y;
-      if (!on) return;
+      if (inner || !(flat || (sh.scrollTop <= 0 && y >= py))) { dead = true; return; } // let the content scroll
+      on = true; y0 = py; sh.style.transition = "none"; ov.style.transition = "none";
     }
     e.preventDefault();
     dy = y - y0;
@@ -739,7 +737,7 @@ async function clientCard(id, tab, quiet) {
       <div class="chips wrap">${T.map(([k, t, p]) => `<button class="chip ${c.tariff === k ? "on" : ""}" data-tariff="${k}">${t} <small>${p}</small></button>`).join("")}${c.tariff === "trial" ? '<button class="chip on">Новичок</button>' : ""}</div>
       ${c.tariff === "pack" ? `<div class="seg full" style="margin-top:10px"><button class="${c.pack_size === 8 ? "on" : ""}" data-pack="8">8 трен. · ${P.pack8} €</button><button class="${c.pack_size === 12 ? "on" : ""}" data-pack="12">12 трен. · ${P.pack12} €</button></div>` : ""}
       ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
-      ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
+      ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа${c.nutrition ? ", питание сверху" : ""}` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
       ${payBlock(c, d)}
       ${formHtml(d.form)}
       <div class="stack" style="margin-top:24px"><button class="btn danger block" id="archive">Убрать из клиентов</button></div>`;
@@ -791,7 +789,7 @@ async function clientCard(id, tab, quiet) {
     // Personal price: what this client really pays (e.g. a discount). Income, payments and totals use it.
     const cp = document.getElementById("cprice");
     if (cp) cp.onclick = async () => {
-      const v = await promptSheet("Своя цена, €", c.custom_price != null ? String(c.custom_price) : "", "Пусто — цена по тарифу", "Сохранить");
+      const v = await promptSheet("Своя цена за тренировки, € в месяц", c.custom_price != null ? String(c.custom_price) : "", "Пусто — цена по тарифу", "Сохранить");
       if (v === null || v === undefined) return;
       const t = String(v).trim();
       if (t && !/^\d+$/.test(t)) return toast("Введите сумму числом");
