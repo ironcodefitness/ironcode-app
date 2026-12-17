@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "96";
+const VERSION = "97";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -335,6 +335,9 @@ window.addEventListener("hashchange", () => { closeSheet(); route(); });
 // never happen together. Whichever starts first owns the finger until it is lifted.
 let gestureLock = null;
 document.addEventListener("touchend", () => setTimeout(() => { gestureLock = null; }, 0));
+document.addEventListener("touchstart", () => {
+  if (!document.documentElement.classList.contains("paging")) document.querySelectorAll(".pg-peek").forEach((e) => e.remove());
+}, { passive: true, capture: true });
 document.addEventListener("touchcancel", () => setTimeout(() => { gestureLock = null; }, 0));
 (function pullToRefresh() {
   // Like Instagram / iPhone: pull the page down, the grey spinner's spokes appear one by one as you pull;
@@ -440,6 +443,9 @@ function route() {
   const [page, a] = path.split("/");
   const qs = new URLSearchParams(query || "");
   document.body.dataset.page = page || "";
+  // Safety: no leftover swipe preview or pull offset may stay behind a page (it showed as a blurry double image).
+  if (!document.documentElement.classList.contains("paging")) document.querySelectorAll(".pg-peek").forEach((e) => e.remove());
+  if (!quiet && document.documentElement.style.getPropertyValue("--ptr") === "0px") document.documentElement.classList.remove("ptr-on", "ptr-anim");
   if (!quiet && location.hash !== shownHash) keepShownTab();
   const keep = !quiet && state.me.role === "trainer" && liveTabs.get(location.hash);
   if (keep && (!keep.sch || keep.sch.day === localToday())) {

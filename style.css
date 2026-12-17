@@ -477,3 +477,8 @@ html.paging, html.paging body { background: linear-gradient(180deg, #EEF1EA 0, #
 .prof img { width: 64px; height: 64px; border-radius: 50%; box-shadow: 0 4px 14px rgba(30,45,15,.18); }
 .prof h1 { font-size: 26px; margin: 0; }
 .prof .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+/* The page layer is opaque, so nothing left behind it can ever show through */
+html.standalone #app { background: #EEF1EA; }
+html.standalone body { background: #EEF1EA !important; }
+html.standalone #app > .screen { background: var(--page-bg); background-attachment: fixed; min-height: 100%; }
