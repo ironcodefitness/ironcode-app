@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "105";
+const VERSION = "106";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -221,6 +221,19 @@ function topbar(href, right = "") { return `<div class="topbar">${href ? `<a cla
 function title(h, sub = "", right = "") { return `<div class="title"><div class="tt"><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${right ? `<div class="hbtns">${right}</div>` : ""}</div>`; }
 // Pages opened from the profile: back button on the left, name in the middle (like iPhone).
 function subTitle(h, sub = "", back = "#/me") { return `<div class="title sp"><a class="ib" href="${back}" aria-label="Назад">${I.back}</a><div class="tt"><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div><span class="ib-sp"></span></div>`; }
+// Client name that sticks to the top once the big name plate has scrolled away (weights / workout).
+function whoBar(name, sub = "") { return `<div class="whobar-wrap" aria-hidden="true"><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}</div></div>`; }
+let whoObs = null;
+function watchWho() {
+  if (whoObs) { whoObs.disconnect(); whoObs = null; }
+  const who = $app.querySelector(".who"), bar = $app.querySelector(".whobar");
+  if (!who || !bar || typeof IntersectionObserver === "undefined") return;
+  whoObs = new IntersectionObserver(([e]) => {
+    const top = e.rootBounds ? e.rootBounds.top : 0;
+    bar.classList.toggle("show", !e.isIntersecting && e.boundingClientRect.top < top);
+  }, { root: STANDALONE ? $app : null });
+  whoObs.observe(who);
+}
 const IB = (id, icon, label, cls = "") => `<button class="ib ${cls}" id="${id}" aria-label="${label}">${icon}</button>`;
 
 function openSheet(html) {
@@ -1503,12 +1516,13 @@ async function weightsScreen(cid) {
   const cur = list.find((c) => c.id === sel);
   const wtab = storeGet("wTab") === "progress" ? "progress" : "program";
   const short = (n) => { const p = n.split(" "); return p[0] + (p[1] && /^[A-Za-zА-Яа-яЁё]/.test(p[1]) ? " " + p[1][0] + "." : ""); };
-  $app.innerHTML = `<div class="screen">${title("Рабочие веса")}
+  $app.innerHTML = `<div class="screen">${cur ? whoBar(cur.name, cur.schedule_text || "") : ""}${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
     ${cur ? `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(cur.schedule_text)}</span>` : ""}</a>
     <div class="seg full" style="margin:10px 0 12px"><button class="${wtab === "program" ? "on" : ""}" data-wt="program">Веса</button><button class="${wtab === "progress" ? "on" : ""}" data-wt="progress">Прогресс</button></div><div id="pe"></div>` : '<div class="card empty">Клиентов пока нет</div>'}</div>${nav("weights")}`;
-  document.getElementById("wq").oninput = (e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
+  watchWho();
+  document.getElementById("wq").oninput =(e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
   $app.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { location.hash = `#/weights/${b.dataset.c}`; });
   const on = $app.querySelector("#wchips .chip.on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
   // «Веса» / «Прогресс» stays as chosen while switching between clients at the top.
@@ -1544,10 +1558,11 @@ async function workoutScreen(tid) {
   const people = w.people;
   const wd = weekdayOf(w.training.day);
   const draw = () => {
-    $app.innerHTML = `<div class="screen no-nav">${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
-      ${people.length > 1 ? `<div class="ptabs">${people.map((p, i) => `<button class="${i === cur ? "on" : ""}" data-p="${i}">${esc(p.name.split(" ")[0])}<small>${p.programs.length ? "" : "нет системы"}</small></button>`).join("")}</div>` : ""}
+    $app.innerHTML = `<div class="screen no-nav">${people.length === 1 ? whoBar(people[0].name, w.training.time) : ""}${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
+      ${people.length > 1 ? `<div class="ptabs stick">${people.map((p, i) => `<button class="${i === cur ? "on" : ""}" data-p="${i}">${esc(p.name.split(" ")[0])}<small>${p.programs.length ? "" : "нет системы"}</small></button>`).join("")}</div>` : ""}
       ${people.length ? `${people.length > 1 ? "" : `<div class="who">${I.user} ${esc(people[cur].name)}</div>`}<div id="pe"></div><button class="btn block" style="margin-top:16px" id="finish">Завершить тренировку</button>` : '<div class="card empty">На эту тренировку никто не придёт.</div>'}</div>`;
     $app.querySelectorAll("[data-p]").forEach((b) => b.onclick = async () => { const E = people[cur].editor; if (E) await E.flush(); cur = Number(b.dataset.p); draw(); });
+    watchWho();
     if (people[cur]) mountEditor(document.getElementById("pe"), people[cur], wd);
     const fin = document.getElementById("finish");
     if (fin) fin.onclick = async () => {

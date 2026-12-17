@@ -519,3 +519,19 @@ html.standalone #app > .screen { background: var(--page-bg); background-attachme
 .label.h { font-size: 17px; font-weight: 800; letter-spacing: 0; text-transform: none; color: var(--text); }
 /* Working hours: the whole list is visible */
 textarea.wh { resize: none; font-size: 15px; line-height: 1.35; padding-top: 10px; padding-bottom: 10px; min-height: 0; }
+
+/* Client name sticks to the top while scrolling the weights (Dec 2026).
+   Screen children get 12px side margins (rule above), so the glass background reaches 12px past them to the screen edges. */
+.screen > .whobar-wrap { position: sticky; top: 0; height: 0; z-index: 15; }
+html:not(.standalone) .screen > .whobar-wrap, html:not(.standalone) .ptabs.stick { top: var(--safe-top); }
+.whobar { position: absolute; left: -12px; right: -12px; top: 0; height: 52px; padding: 0 16px; display: flex; align-items: center; gap: 10px;
+  background: rgba(238,241,234,.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-bottom: 1px solid rgba(0,0,0,.06);
+  opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+.whobar.show { opacity: 1; transform: none; }
+.whobar .av { width: 30px; height: 30px; border-radius: 50%; background: var(--lime-soft); color: var(--green-text); font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.whobar b { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.whobar .ws { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--green-text); white-space: nowrap; flex: none; }
+.ptabs.stick { position: sticky; top: 0; z-index: 15; padding: 8px 0; }
+.ptabs.stick::before { content: ""; position: absolute; top: 0; bottom: 0; left: -12px; right: -12px; z-index: -1;
+  background: rgba(238,241,234,.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-bottom: 1px solid rgba(0,0,0,.06); }
+@media (prefers-reduced-motion: reduce) { .whobar { transition: none; } }
