@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "98";
+const VERSION = "99";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -221,13 +221,73 @@ function title(h, sub = "", right = "") { return `<div class="title"><div><h1>${
 
 function openSheet(html) {
   const root = document.getElementById("sheet-root");
-  root.innerHTML = `<div class="overlay"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
-  const ov = root.firstElementChild;
-  ov.addEventListener("click", (e) => { if (e.target === ov) closeSheet(); });
+  const was = !!root.querySelector(".overlay"); // one sheet replaced by the next: no second slide-in
+  root.innerHTML = `<div class="overlay${was ? "" : " enter"}"><div class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</div></div>`;
+  const ov = root.firstElementChild, sh = ov.querySelector(".sheet");
+  ov.addEventListener("click", (e) => { if (e.target === ov) dismissSheet(); });
   ov.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeSheet);
-  return ov.querySelector(".sheet");
+  sheetDrag(ov, sh);
+  return sh;
 }
-function closeSheet() { document.getElementById("sheet-root").innerHTML = ""; }
+// Closing by tapping outside or swiping down works like the sheet's own "close"/"no" button.
+function dismissSheet() {
+  const ov = document.querySelector("#sheet-root .overlay");
+  if (!ov) return;
+  const b = ov.querySelector("[data-close], [data-a=no]");
+  if (b) b.click(); else closeSheet();
+}
+// Slide the sheet down and remove it. Other code may open a new sheet right away; that one is kept.
+function closeSheet() {
+  const ov = document.querySelector("#sheet-root .overlay");
+  if (!ov) return;
+  const sh = ov.querySelector(".sheet");
+  ov.className = "overlay-out";
+  const y = sh.getBoundingClientRect().height + 40;
+  sh.style.transition = "transform .26s cubic-bezier(.4,0,1,1)";
+  sh.style.transform = `translateY(${y}px)`;
+  ov.style.transition = "opacity .26s ease"; ov.style.opacity = "0";
+  setTimeout(() => ov.remove(), 270);
+}
+// Drag the sheet down with a finger, like iOS. Far enough or fast enough closes it, otherwise it springs back.
+function sheetDrag(ov, sh) {
+  let y0 = 0, x0 = 0, t0 = 0, dy = 0, on = false, decided = false, last = [];
+  sh.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = Date.now(); dy = 0; on = false; decided = false; last = [[t0, y0]];
+  }, { passive: true });
+  sh.addEventListener("touchmove", (e) => {
+    const y = e.touches[0].clientY, x = e.touches[0].clientX;
+    if (!decided) {
+      if (Math.abs(y - y0) < 6 && Math.abs(x - x0) < 6) return;
+      decided = true;
+      // Only a downward pull that starts when the sheet is scrolled to the top moves the sheet.
+      const inner = e.target.closest && e.target.closest("textarea, .chips, [data-noswipe]");
+      on = y > y0 && Math.abs(y - y0) > Math.abs(x - x0) && sh.scrollTop <= 0 && !inner;
+      if (on) { y0 = y; sh.style.transition = "none"; ov.style.transition = "none"; }
+    }
+    if (!on) return;
+    e.preventDefault();
+    dy = Math.max(0, y - y0);
+    const h = sh.offsetHeight || 1;
+    sh.style.transform = `translateY(${dy}px)`;
+    ov.style.backgroundColor = `rgba(18,20,17,${(0.42 * (1 - Math.min(1, dy / h))).toFixed(3)})`;
+    last.push([Date.now(), y]); if (last.length > 5) last.shift();
+  }, { passive: false });
+  const end = () => {
+    if (!on) return;
+    on = false;
+    const [ta, ya] = last[0], [tb, yb] = last[last.length - 1];
+    const v = tb > ta ? (yb - ya) / (tb - ta) : 0; // px per ms, positive = down
+    if (dy > Math.min(140, sh.offsetHeight * 0.35) || v > 0.6) {
+      ov.style.backgroundColor = "";
+      dismissSheet();
+    } else {
+      sh.style.transition = "transform .42s cubic-bezier(.2,.9,.25,1.05)"; sh.style.transform = "";
+      ov.style.transition = "background-color .3s ease"; ov.style.backgroundColor = "";
+    }
+  };
+  sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
+}
 function sheetHead(t) { return `<div class="sh-h"><h2>${esc(t)}</h2><button class="icon" data-close aria-label="Закрыть">${I.x}</button></div>`; }
 // Away dates: from (default today) and until (empty = until returned by hand).
 function awaySheet(t) {
@@ -567,8 +627,8 @@ function isAhead(c) { return isMonthlyTariff(c) && c.pay && c.pay.state === "ok"
 function isMonthlyTariff(c) { return c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online"; }
 function groupPeople(list) {
   const all = list.filter((c) => c.status === "active" && c.tariff !== "trial");
-  const free = all.filter((c) => c.tariff === "free");
-  const unpaid = all.filter((c) => c.tariff !== "free" && c.pay && c.pay.state === "expired");
+  const free = all.filter((c) => c.tariff === "free" || c.tariff === "none");
+  const unpaid = all.filter((c) => !free.includes(c) && c.pay && c.pay.state === "expired");
   const ahead = all.filter(isAhead);
   const paying = all.filter((c) => !free.includes(c) && !unpaid.includes(c) && !ahead.includes(c));
   return { all, free, unpaid, ahead, paying };
@@ -665,11 +725,11 @@ async function clientCard(id, tab, quiet) {
     body = `<div class="card"><b style="font-size:17px">Статистика</b><div class="kv" style="margin-top:12px">
         <div><b>${st.done}</b><span>провёл</span></div><div><b style="color:${st.missed ? "var(--red-text)" : "inherit"}">${st.missed}</b><span>не пришёл</span></div>
         <div><b>${st.ahead}</b><span>впереди</span></div><div><b class="green">${st.rate == null ? "—" : st.rate + "%"}</b><span>доходимость</span></div></div></div>
-      <div class="sec"><h2>Тариф</h2><b class="green" style="font-size:20px">${c.price} €${c.tariff === "pack" ? " / пакет" : c.price ? " / мес" : ""}</b></div>
+      <div class="sec"><h2>Тариф</h2>${c.tariff === "none" ? '<b class="muted" style="font-size:17px">Без абонемента</b>' : `<b class="green" style="font-size:20px">${c.price} €${c.tariff === "pack" ? " / пакет" : c.price ? " / мес" : ""}</b>`}</div>
       <div class="chips wrap">${T.map(([k, t, p]) => `<button class="chip ${c.tariff === k ? "on" : ""}" data-tariff="${k}">${t} <small>${p}</small></button>`).join("")}${c.tariff === "trial" ? '<button class="chip on">Новичок</button>' : ""}</div>
       ${c.tariff === "pack" ? `<div class="seg full" style="margin-top:10px"><button class="${c.pack_size === 8 ? "on" : ""}" data-pack="8">8 трен. · ${P.pack8} €</button><button class="${c.pack_size === 12 ? "on" : ""}" data-pack="12">12 трен. · ${P.pack12} €</button></div>` : ""}
-      ${c.tariff !== "free" && c.tariff !== "trial" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
-      ${c.tariff !== "free" && c.tariff !== "trial" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
+      ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
+      ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
       ${payBlock(c, d)}
       ${formHtml(d.form)}
       <div class="stack" style="margin-top:24px"><button class="btn danger block" id="archive">Убрать из клиентов</button></div>`;
@@ -710,7 +770,13 @@ async function clientCard(id, tab, quiet) {
     const del = sh.querySelector("#pdel"); if (del) del.onclick = async () => { if (await run(() => api("client_update", { id, fields: { note_pin: "" } }), "Пометка убрана")) { closeSheet(); reload(); } };
   };
   if (tab === "profile") {
-    $app.querySelectorAll("[data-tariff]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { tariff: b.dataset.tariff } }), "Тариф сохранён")) reload(); });
+    $app.querySelectorAll("[data-tariff]").forEach((b) => b.onclick = async () => {
+      const k = b.dataset.tariff, name = b.childNodes[0].textContent.trim();
+      const off = k === c.tariff;
+      const q = off ? `Убрать абонемент «${name}»?` : c.tariff === "none" || c.tariff === "trial" ? `Подключить абонемент «${name}»?` : `Сменить абонемент на «${name}»?`;
+      if (!(await confirmSheet(q, off ? "Убрать" : c.tariff === "none" || c.tariff === "trial" ? "Подключить" : "Сменить", off))) return;
+      if (await run(() => api("client_update", { id, fields: { tariff: off ? "none" : k } }), off ? "Абонемент убран" : "Сохранено")) reload();
+    });
     $app.querySelectorAll("[data-pack]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { pack_size: Number(b.dataset.pack) } }))) reload(); });
     // Personal price: what this client really pays (e.g. a discount). Income, payments and totals use it.
     const cp = document.getElementById("cprice");
@@ -733,7 +799,7 @@ async function clientCard(id, tab, quiet) {
 }
 
 function payBlock(c, d) {
-  if (c.tariff === "free" || c.tariff === "trial") return "";
+  if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") return "";
   if (c.tariff === "pack") {
     const lastPack = d.payments.find((p) => p.period.startsWith("pack:"));
     return `<div class="sec"><h2>Оплата</h2></div><div class="card"><div style="display:flex;align-items:center;justify-content:space-between"><span>Осталось тренировок</span>
@@ -785,7 +851,7 @@ function packPaySheet(c, reload) {
   yes.onclick = async () => { yes.disabled = true; closeSheet(); if (await run(() => api("pay", { client_id: c.id }), "Пакет оплачен")) reload(); };
 }
 function payBlockSheet(c, d, reload) {
-  if (c.tariff === "free" || c.tariff === "trial") return toast("Этому клиенту оплата не нужна");
+  if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") return toast("Этому клиенту оплата не нужна");
   if (c.tariff === "pack") return packPaySheet(c, reload);
   const cur = state.today.slice(0, 7);
   const firstUnpaid = d.paid_until && d.paid_until >= cur ? shiftMonth(d.paid_until, 1) : cur;
@@ -1647,7 +1713,7 @@ function clientHomeHtml(d, preview) {
       <div><div class="big">${n.time}</div><div style="font-weight:600;margin-top:6px;color:#D7DBD2">${esc(humanDay(n.day))}</div></div>
       <button class="btn no" data-att="no" data-pid="${n.id}">Не приду</button></section>`;
   let pay = "";
-  if (d.client.status !== "new" && P.tariff !== "free" && P.tariff !== "trial") {
+  if (d.client.status !== "new" && P.tariff !== "free" && P.tariff !== "trial" && P.tariff !== "none") {
     if (P.tariff === "pack") pay = `<section class="card"><div class="label">Абонемент · ${P.pack_size} тренировок</div><div style="display:flex;align-items:baseline;gap:8px;margin:6px 0 10px"><b style="font-size:34px">${P.pack_left}</b><span class="muted">осталось</span></div><div class="progress"><div style="width:${Math.round(P.pack_left / P.pack_size * 100)}%"></div></div></section>`;
   }
   // Month calendar: the client's trainings this month (and next month near the end of it).

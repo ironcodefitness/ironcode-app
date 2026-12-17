@@ -487,3 +487,12 @@ html.standalone #app > .screen { background: var(--page-bg); background-attachme
 .nav i { display: inline-flex; font-style: normal; }
 .nav .i1, .nav .on .i0 { display: none; }
 .nav .on .i1 { display: inline-flex; }
+
+/* Bottom sheets: slide up on open, drag down to close (like iOS) */
+.overlay-out { position: fixed; inset: 0; background: rgba(18,20,17,.42); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); z-index: 50; display: flex; align-items: flex-end; justify-content: center; pointer-events: none; }
+.overlay.enter { animation: ovIn .24s ease both; }
+.overlay.enter .sheet { animation: shIn .42s cubic-bezier(.2,.9,.25,1) both; }
+@keyframes ovIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shIn { from { transform: translateY(100%); } to { transform: none; } }
+.sheet { position: relative; overscroll-behavior: contain; will-change: transform; }
+.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: rgba(60,60,67,.25); margin: -6px auto 10px; }

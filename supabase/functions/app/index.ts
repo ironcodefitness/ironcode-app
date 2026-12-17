@@ -75,7 +75,7 @@ async function getSettings() {
   return await q(db.from("settings").select("*").eq("id", 1).single());
 }
 function priceOf(c: any, prices: any) {
-  if (c.tariff === "free" || c.tariff === "trial") return 0;
+  if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") return 0;
   // A personal price set by the trainer replaces the tariff price (and the nutrition add-on) for this client.
   if (c.custom_price !== null && c.custom_price !== undefined) return Number(c.custom_price) || 0;
   let base = 0;
@@ -83,7 +83,7 @@ function priceOf(c: any, prices: any) {
   else base = prices[c.tariff] ?? 0;
   return base + (c.nutrition ? prices.nutrition : 0);
 }
-const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок" };
+const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок", none: "Без абонемента" };
 const isMonthly = (c: any) => c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online";
 // Month ("YYYY-MM") up to which a client has paid without gaps, counting from the current month.
 // If the current month is not paid, the latest paid month before it (so the client shows as unpaid).
@@ -105,7 +105,7 @@ async function paidUntilMap(clientIds?: number[]) {
 function payState(c: any, paidUntil: string | undefined, today: string) {
   // ok | soon | expired | none(free)
   const cur = monthOf(today);
-  if (c.tariff === "free" || c.tariff === "trial") return { state: "none", label: c.tariff === "free" ? "Бесплатно" : "Новичок" };
+  if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") return { state: "none", label: TARIFF_LABEL[c.tariff] };
   if (c.tariff === "pack") {
     if (c.pack_left <= 0) return { state: "expired", label: "пакет закончился" };
     if (c.pack_left <= 1) return { state: "soon", label: `${c.pack_left} трен.` };
@@ -860,6 +860,8 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "client_update": {
+      const TARIFFS = ["2x", "3x", "online", "pack", "free", "trial", "none"];
+      if ("tariff" in (b.fields ?? {}) && !TARIFFS.includes(b.fields.tariff)) fail(400, "Неизвестный тариф");
       const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note", "note_pin", "note_pin_at", "custom_price"];
       const patch: any = {};
       for (const k of allowed) if (k in (b.fields ?? {})) patch[k] = b.fields[k];
@@ -928,7 +930,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "pay": {
       const c = await q(db.from("clients").select("*").eq("id", Number(b.client_id)).single());
-      if (c.tariff === "free" || c.tariff === "trial") fail(400, "Этому клиенту оплата не нужна");
+      if (c.tariff === "free" || c.tariff === "trial" || c.tariff === "none") fail(400, "Этому клиенту оплата не нужна");
       if (c.tariff === "pack") {
         await q(db.from("payments").insert({ client_id: c.id, period: `pack:${today}`, amount: priceOf(c, s.prices) }));
         await q(db.from("clients").update({ pack_left: c.pack_left + c.pack_size }).eq("id", c.id));
@@ -960,7 +962,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
 
     case "payments": {
       const period = String(b.period ?? billingMonth(today));
-      const clients = (await q(db.from("clients").select("*").eq("status", "active").eq("is_self", false).order("name"))).filter((c: any) => c.tariff !== "free" && c.tariff !== "trial");
+      const clients = (await q(db.from("clients").select("*").eq("status", "active").eq("is_self", false).order("name"))).filter((c: any) => c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none");
       const pays = await q(db.from("payments").select("*").eq("period", period));
       const packPays = await q(db.from("payments").select("*").like("period", `pack:${period}%`));
       const paid: any[] = [], unpaid: any[] = [];
