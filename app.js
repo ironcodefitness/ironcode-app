@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "104";
+const VERSION = "105";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -738,13 +738,13 @@ async function clientCard(id, tab, quiet) {
   let body = "";
   if (tab === "profile") {
     const st = d.stats;
-    const T = [["2x", "2 р/нед", P["2x"] + " €"], ["3x", "3 р/нед", P["3x"] + " €"], ["online", "Онлайн", P.online + " €"], ["pack", "Пакет", "8/12"], ["free", "Бесплатно", "0 €"]];
+    const T = [["2x", "2 р/нед", P["2x"] + " €"], ["3x", "3 р/нед", P["3x"] + " €"], ["online", "Онлайн", P.online + " €"], ["pack8", "Пакет 8 трен.", P.pack8 + " €"], ["pack12", "Пакет 12 трен.", P.pack12 + " €"], ["free", "Бесплатно", "0 €"]];
+    const curT = c.tariff === "pack" ? "pack" + c.pack_size : c.tariff; // the two packs are two separate tariffs on screen
     body = `<div class="card"><b style="font-size:17px">Статистика</b><div class="kv" style="margin-top:12px">
         <div><b>${st.done}</b><span>провёл</span></div><div><b style="color:${st.missed ? "var(--red-text)" : "inherit"}">${st.missed}</b><span>не пришёл</span></div>
         <div><b>${st.ahead}</b><span>впереди</span></div><div><b class="green">${st.rate == null ? "—" : st.rate + "%"}</b><span>доходимость</span></div></div></div>
       <div class="sec"><h2>Тариф</h2>${c.tariff === "none" ? '<b class="muted" style="font-size:17px">Без абонемента</b>' : `<b class="green" style="font-size:20px">${c.price} €${c.tariff === "pack" ? " / пакет" : c.price ? " / мес" : ""}</b>`}</div>
-      <div class="chips wrap">${T.map(([k, t, p]) => `<button class="chip ${c.tariff === k ? "on" : ""}" data-tariff="${k}">${t} <small>${p}</small></button>`).join("")}${c.tariff === "trial" ? '<button class="chip on">Новичок</button>' : ""}</div>
-      ${c.tariff === "pack" ? `<div class="seg full" style="margin-top:10px"><button class="${c.pack_size === 8 ? "on" : ""}" data-pack="8">8 трен. · ${P.pack8} €</button><button class="${c.pack_size === 12 ? "on" : ""}" data-pack="12">12 трен. · ${P.pack12} €</button></div>` : ""}
+      <div class="chips wrap">${T.map(([k, t, p]) => `<button class="chip ${curT === k ? "on" : ""}" data-tariff="${k}">${t} <small>${p}</small></button>`).join("")}${c.tariff === "trial" ? '<button class="chip on">Новичок</button>' : ""}</div>
       ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
       ${c.tariff !== "free" && c.tariff !== "trial" && c.tariff !== "none" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа${c.nutrition ? ", питание сверху" : ""}` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
       ${payBlock(c, d)}
@@ -789,12 +789,12 @@ async function clientCard(id, tab, quiet) {
   if (tab === "profile") {
     $app.querySelectorAll("[data-tariff]").forEach((b) => b.onclick = async () => {
       const k = b.dataset.tariff, name = b.childNodes[0].textContent.trim();
-      const off = k === c.tariff;
+      const off = k === (c.tariff === "pack" ? "pack" + c.pack_size : c.tariff);
       const q = off ? `Убрать абонемент «${name}»?` : c.tariff === "none" || c.tariff === "trial" ? `Подключить абонемент «${name}»?` : `Сменить абонемент на «${name}»?`;
       if (!(await confirmSheet(q, off ? "Убрать" : c.tariff === "none" || c.tariff === "trial" ? "Подключить" : "Сменить", off))) return;
-      if (await run(() => api("client_update", { id, fields: { tariff: off ? "none" : k } }), off ? "Абонемент убран" : "Сохранено")) reload();
+      const fields = off ? { tariff: "none" } : k.startsWith("pack") ? { tariff: "pack", pack_size: Number(k.slice(4)) } : { tariff: k };
+      if (await run(() => api("client_update", { id, fields }), off ? "Абонемент убран" : "Сохранено")) reload();
     });
-    $app.querySelectorAll("[data-pack]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { pack_size: Number(b.dataset.pack) } }))) reload(); });
     // Personal price: what this client really pays (e.g. a discount). Income, payments and totals use it.
     const cp = document.getElementById("cprice");
     if (cp) cp.onclick = async () => {
