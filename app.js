@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "97";
+const VERSION = "98";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -141,6 +141,12 @@ const DB = '<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>';
 const I = {
   back: svg('<path d="M15 18l-6-6 6-6"/>', 20), right: svg('<path d="M9 18l6-6-6-6"/>', 18), left: svg('<path d="M15 18l-6-6 6-6"/>', 18),
   home: svg('<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
+  homeOn: svg('<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/>'),
+  usersOn: svg('<circle cx="9" cy="7" r="4" fill="currentColor"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2z" fill="currentColor"/><path d="M16 3.1a4 4 0 0 1 0 7.8M21 21v-2a4 4 0 0 0-3-3.9"/>'),
+  calOn: svg('<rect x="3" y="4" width="18" height="18" rx="2" fill="currentColor"/><path d="M16 2v4M8 2v4"/><path d="M7 10h10" stroke="#fff"/>'),
+  dumbbellOn: svg(DB).replace('stroke-width="2"', 'stroke-width="3"'),
+  me: svg('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3.2"/><path d="M6.4 18.6a6.4 6.4 0 0 1 11.2 0"/>'),
+  meOn: svg('<circle cx="12" cy="12" r="10" fill="currentColor"/><circle cx="12" cy="10" r="3.4" fill="#fff" stroke="none"/><path d="M6 18.9a6.8 6.8 0 0 1 12 0z" fill="#fff" stroke="none"/>'),
   users: svg('<circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.1a4 4 0 0 1 0 7.8M21 21v-2a4 4 0 0 0-3-3.9"/>'),
   cal: svg(CAL), cal18: svg(CAL, 18), cal14: svg(CAL, 14),
   dumbbell: svg(DB), dumbbell18: svg(DB, 18),
@@ -198,7 +204,8 @@ function pillMove(p, to, from, start) {
 }
 let navLast = -1;
 function nav(active) {
-  const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["me", "Профиль", I.user]];
+  const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["me", "Профиль", I.me]];
+  const ON = { today: I.homeOn, clients: I.usersOn, schedule: I.calOn, weights: I.dumbbellOn, me: I.meOn };
   // Everything of the trainer's own (program, progress, payments, notes, broadcast, settings) lives under «Профиль».
   if (["trainer", "more", "payments", "notes", "broadcast", "settings"].includes(active)) active = "me";
   const idx = Math.max(0, items.findIndex(([k]) => k === active));
@@ -207,7 +214,7 @@ function nav(active) {
   if (from !== idx) requestAnimationFrame(() => requestAnimationFrame(() => {
     const p = document.querySelector("#app .nav .pill"); if (p) pillMove(p, idx, from);
   }));
-  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(NAV_N - 1 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}</div></nav>`;
+  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(NAV_N - 1 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}"><i class="i0">${ic}</i><i class="i1">${ON[k]}</i><span>${t}</span></a>`).join("")}</div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
 function title(h, sub = "", right = "") { return `<div class="title"><div><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${right}</div>`; }
@@ -662,6 +669,7 @@ async function clientCard(id, tab, quiet) {
       <div class="chips wrap">${T.map(([k, t, p]) => `<button class="chip ${c.tariff === k ? "on" : ""}" data-tariff="${k}">${t} <small>${p}</small></button>`).join("")}${c.tariff === "trial" ? '<button class="chip on">Новичок</button>' : ""}</div>
       ${c.tariff === "pack" ? `<div class="seg full" style="margin-top:10px"><button class="${c.pack_size === 8 ? "on" : ""}" data-pack="8">8 трен. · ${P.pack8} €</button><button class="${c.pack_size === 12 ? "on" : ""}" data-pack="12">12 трен. · ${P.pack12} €</button></div>` : ""}
       ${c.tariff !== "free" && c.tariff !== "trial" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="food" role="switch" aria-checked="${c.nutrition}"><span class="grow"><b>Питание</b><span class="muted" style="font-size:14px">+${P.nutrition} € в месяц</span></span><span class="switch ${c.nutrition ? "on" : ""}"></span></button></div>` : ""}
+      ${c.tariff !== "free" && c.tariff !== "trial" ? `<div class="card" style="margin-top:10px"><button class="switch-row" id="cprice"><span class="grow"><b>Своя цена</b><span class="muted" style="font-size:14px">${c.custom_price != null ? `${c.custom_price} € — вместо цены тарифа` : "По тарифу"}</span></span><span class="muted" style="display:inline-flex">${I.right}</span></button></div>` : ""}
       ${payBlock(c, d)}
       ${formHtml(d.form)}
       <div class="stack" style="margin-top:24px"><button class="btn danger block" id="archive">Убрать из клиентов</button></div>`;
@@ -704,6 +712,15 @@ async function clientCard(id, tab, quiet) {
   if (tab === "profile") {
     $app.querySelectorAll("[data-tariff]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { tariff: b.dataset.tariff } }), "Тариф сохранён")) reload(); });
     $app.querySelectorAll("[data-pack]").forEach((b) => b.onclick = async () => { if (await run(() => api("client_update", { id, fields: { pack_size: Number(b.dataset.pack) } }))) reload(); });
+    // Personal price: what this client really pays (e.g. a discount). Income, payments and totals use it.
+    const cp = document.getElementById("cprice");
+    if (cp) cp.onclick = async () => {
+      const v = await promptSheet("Своя цена, €", c.custom_price != null ? String(c.custom_price) : "", "Пусто — цена по тарифу", "Сохранить");
+      if (v === null || v === undefined) return;
+      const t = String(v).trim();
+      if (t && !/^\d+$/.test(t)) return toast("Введите сумму числом");
+      if (await run(() => api("client_update", { id, fields: { custom_price: t === "" ? null : Number(t) } }), "Сохранено")) reload();
+    };
     const food = document.getElementById("food"); if (food) food.onclick = async () => { if (await run(() => api("client_update", { id, fields: { nutrition: !c.nutrition } }), "Сохранено")) reload(); };
     bindPayBlock(c, d, reload);
     document.getElementById("archive").onclick = async () => { if (await confirmSheet(`Убрать ${c.name} из клиентов? Его тренировки пропадут из расписания.`, "Убрать") && await run(() => api("client_update", { id, fields: { status: "archived" } }), "Клиент убран")) location.hash = "#/clients"; };

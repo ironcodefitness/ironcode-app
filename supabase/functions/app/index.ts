@@ -76,6 +76,8 @@ async function getSettings() {
 }
 function priceOf(c: any, prices: any) {
   if (c.tariff === "free" || c.tariff === "trial") return 0;
+  // A personal price set by the trainer replaces the tariff price (and the nutrition add-on) for this client.
+  if (c.custom_price !== null && c.custom_price !== undefined) return Number(c.custom_price) || 0;
   let base = 0;
   if (c.tariff === "pack") base = c.pack_size === 8 ? prices.pack8 : prices.pack12;
   else base = prices[c.tariff] ?? 0;
@@ -631,7 +633,7 @@ async function clientSummary(c: any, s: any, period: string, paidSet: Set<string
   return {
     id: c.id, name: c.name, status: c.status, tariff: c.tariff, nutrition: c.nutrition, pack_size: c.pack_size,
     pack_left: c.pack_left, away: c.away, away_note: c.away_note, linked: !!c.tg_id, tg_username: c.tg_username, form_done: c.form_done,
-    price: priceOf(c, s.prices), tariff_text: tariffText(c),
+    price: priceOf(c, s.prices), custom_price: c.custom_price ?? null, tariff_text: tariffText(c),
     paid: c.tariff === "pack" ? c.pack_left > 1 : paidSet.has(`${c.id}:${period}`),
   };
 }
@@ -858,7 +860,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "client_update": {
-      const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note", "note_pin", "note_pin_at"];
+      const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note", "note_pin", "note_pin_at", "custom_price"];
       const patch: any = {};
       for (const k of allowed) if (k in (b.fields ?? {})) patch[k] = b.fields[k];
       if (patch.tariff && patch.tariff !== "online" && !("status" in patch)) {
@@ -866,6 +868,11 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         if (c.status === "new") patch.status = "active";
       }
       if (patch.note_pin === "") { patch.note_pin = null; patch.note_pin_at = null; }
+      if ("custom_price" in patch) {
+        const v = patch.custom_price === "" || patch.custom_price === null ? null : Math.round(Number(patch.custom_price));
+        if (v !== null && (!Number.isFinite(v) || v < 0 || v > 10000)) fail(400, "Введите сумму числом");
+        patch.custom_price = v;
+      }
       if (patch.tariff === "online") {
         patch.status = "active";
         await db.from("schedule_rules").delete().eq("client_id", Number(b.id));

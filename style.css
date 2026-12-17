@@ -482,3 +482,8 @@ html.paging, html.paging body { background: linear-gradient(180deg, #EEF1EA 0, #
 html.standalone #app { background: #EEF1EA; }
 html.standalone body { background: #EEF1EA !important; }
 html.standalone #app > .screen { background: var(--page-bg); background-attachment: fixed; min-height: 100%; }
+
+/* Bottom bar icons: outline normally, filled when the section is open (like Instagram) */
+.nav i { display: inline-flex; font-style: normal; }
+.nav .i1, .nav .on .i0 { display: none; }
+.nav .on .i1 { display: inline-flex; }
