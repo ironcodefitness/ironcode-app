@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "102";
+const VERSION = "103";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -226,6 +226,8 @@ function openSheet(html) {
   const ov = root.firstElementChild, sh = ov.querySelector(".sheet");
   ov.addEventListener("click", (e) => { if (e.target === ov) dismissSheet(); });
   ov.querySelectorAll("[data-close]").forEach((b) => b.onclick = closeSheet);
+  // The slide-in animation must not stay on the sheet, or it would hold it in place while the finger drags it.
+  sh.addEventListener("animationend", () => ov.classList.remove("enter"), { once: true });
   sheetDrag(ov, sh);
   const fit = () => { sh.style.touchAction = sh.scrollHeight <= sh.clientHeight + 1 ? "pan-x" : ""; };
   requestAnimationFrame(fit); setTimeout(fit, 450);
