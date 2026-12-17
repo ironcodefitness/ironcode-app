@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "107";
+const VERSION = "108";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -222,7 +222,20 @@ function title(h, sub = "", right = "") { return `<div class="title"><div class=
 // Pages opened from the profile: back button on the left, name in the middle (like iPhone).
 function subTitle(h, sub = "", back = "#/me") { return `<div class="title sp"><a class="ib" href="${back}" aria-label="Назад">${I.back}</a><div class="tt"><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div><span class="ib-sp"></span></div>`; }
 // Client name that sticks to the top once the big name plate has scrolled away (weights / workout).
-function whoBar(name, sub = "") { return `<div class="whobar-wrap" aria-hidden="true"><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}</div></div>`; }
+// In a joint training the bar also holds small buttons to switch to the other people.
+function whoBar(name, sub = "", right = "") { return `<div class="whobar-wrap"${right ? "" : ' aria-hidden="true"'}><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}${right ? `<span class="sws">${right}</span>` : ""}</div></div>`; }
+const SWAP_I = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
+function swBtns(others, icon = false) { return others.map((p) => `<button class="sw" data-gp="${p.client_id}" aria-label="Переключиться на ${esc(p.name)}"><span class="sa">${esc(initials(p.name))}</span>${esc(p.name.split(" ")[0])}${icon ? SWAP_I : ""}</button>`).join(""); }
+// «Сегодня в 18:00 вместе с [Виктор ⇄]» under the name plate; lead is already safe HTML.
+function withLine(lead, others) { return `<div class="with"><span>${lead}</span>${swBtns(others, true)}</div>`; }
+// After switching to another person: new bar (stays shown if it was) and new name plate in #ghead.
+function swapWho(barHtml, headHtml) {
+  const old = $app.querySelector(".whobar-wrap"), was = !!(old && old.querySelector(".whobar.show"));
+  if (old) old.outerHTML = barHtml;
+  if (was) { const nb = $app.querySelector(".whobar"); if (nb) nb.classList.add("show"); }
+  const h = document.getElementById("ghead"); if (h) h.innerHTML = headHtml;
+  watchWho();
+}
 let whoObs = null;
 function watchWho() {
   if (whoObs) { whoObs.disconnect(); whoObs = null; }
@@ -1516,7 +1529,7 @@ async function weightsScreen(cid) {
   const cur = list.find((c) => c.id === sel);
   const wtab = storeGet("wTab") === "progress" ? "progress" : "program";
   const short = (n) => { const p = n.split(" "); return p[0] + (p[1] && /^[A-Za-zА-Яа-яЁё]/.test(p[1]) ? " " + p[1][0] + "." : ""); };
-  // Training together today? Then everyone of that training is shown as tabs (like a workout from the schedule).
+  // Training together today? Then everyone of that training is here; small buttons switch between them.
   let grp = null;
   if (cur) {
     const sch = await api("schedule", { from: state.today, to: state.today }).catch(() => null);
@@ -1529,11 +1542,15 @@ async function weightsScreen(cid) {
       if (w && w.people.length > 1 && w.people.some((p) => p.client_id === cur.id)) grp = w;
     }
   }
-  const tabsHtml = () => `<div class="ptabs stick" id="gtabs">${grp.people.map((p) => `<button class="${p.client_id === sel ? "on" : ""}" data-gp="${p.client_id}">${esc(p.name.split(" ")[0])}<small>${p.programs.length ? "" : "нет системы"}</small></button>`).join("")}</div>`;
-  $app.innerHTML = `<div class="screen">${cur && !grp ? whoBar(cur.name, cur.schedule_text || "") : ""}${title("Рабочие веса")}
+  const plate = (c) => `<a class="who" href="#/client/${c.id}">${I.user} ${esc(c.name)}${c.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(c.schedule_text)}</span>` : ""}</a>`;
+  const gp = () => grp.people.find((p) => p.client_id === sel);
+  const others = () => grp.people.filter((p) => p.client_id !== sel);
+  const gBar = () => whoBar(gp().name, "", swBtns(others()));
+  const gHead = () => plate(list.find((c) => c.id === sel) || { id: sel, name: gp().name }) + withLine(`Сегодня в ${esc(grp.training.time)} вместе с`, others());
+  $app.innerHTML = `<div class="screen">${cur ? (grp ? gBar() : whoBar(cur.name, cur.schedule_text || "")) : ""}${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
-    ${cur ? `${grp ? `<div class="muted" style="font-size:13px;margin:12px 0 0">Совместная тренировка сегодня в ${esc(grp.training.time)}</div>${tabsHtml()}` : `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(cur.schedule_text)}</span>` : ""}</a>`}
+    ${cur ? `${grp ? `<div id="ghead">${gHead()}</div>` : plate(cur)}
     <div class="seg full" style="margin:10px 0 12px"><button class="${wtab === "program" ? "on" : ""}" data-wt="program">Веса</button><button class="${wtab === "progress" ? "on" : ""}" data-wt="progress">Прогресс</button></div><div id="pe"></div>` : '<div class="card empty">Клиентов пока нет</div>'}</div>${nav("weights")}`;
   watchWho();
   document.getElementById("wq").oninput = (e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
@@ -1544,7 +1561,7 @@ async function weightsScreen(cid) {
   if (!cur) return;
   let solo = null; // the person when training alone
   const person = () => (grp ? grp.people.find((p) => p.client_id === sel) : solo);
-  // Shows the weights (or progress) of the selected person; in a group the tabs switch in place.
+  // Shows the weights (or progress) of the selected person; in a group switching happens in place.
   const show = async () => {
     const el = document.getElementById("pe");
     if (!el) return;
@@ -1555,17 +1572,17 @@ async function weightsScreen(cid) {
     } else mountEditor(el, person(), weekdayOf(state.today));
   };
   if (grp) {
-    const bindTabs = () => document.querySelectorAll("[data-gp]").forEach((b) => b.onclick = async () => {
+    const bindSw = () => $app.querySelectorAll("[data-gp]").forEach((b) => b.onclick = async () => {
       const id = Number(b.dataset.gp);
       if (id === sel) return;
       const E = person() && person().editor; if (E) await E.flush();
       sel = id; storeSet("wClient", sel);
       history.replaceState(null, "", `#/weights/${sel}`);
       $app.querySelectorAll("[data-c]").forEach((c) => c.classList.toggle("on", Number(c.dataset.c) === sel));
-      document.getElementById("gtabs").outerHTML = tabsHtml(); bindTabs();
+      swapWho(gBar(), gHead()); bindSw();
       await show();
     });
-    bindTabs();
+    bindSw();
   } else if (wtab === "program") {
     const w = await run(() => api("workout", { client_id: cur.id }));
     if (!w) return;
@@ -1597,11 +1614,21 @@ async function workoutScreen(tid) {
   let cur = 0;
   const people = w.people;
   const wd = weekdayOf(w.training.day);
+  const others = () => people.filter((p, i) => i !== cur);
+  const bar = () => people.length > 1 ? whoBar(people[cur].name, "", swBtns(others())) : whoBar(people[0].name, w.training.time);
+  const head = () => `<div class="who">${I.user} ${esc(people[cur].name)}</div>${people.length > 1 ? withLine("Вместе с", others()) : ""}`;
   const draw = () => {
-    $app.innerHTML = `<div class="screen no-nav">${people.length === 1 ? whoBar(people[0].name, w.training.time) : ""}${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
-      ${people.length > 1 ? `<div class="ptabs stick">${people.map((p, i) => `<button class="${i === cur ? "on" : ""}" data-p="${i}">${esc(p.name.split(" ")[0])}<small>${p.programs.length ? "" : "нет системы"}</small></button>`).join("")}</div>` : ""}
-      ${people.length ? `${people.length > 1 ? "" : `<div class="who">${I.user} ${esc(people[cur].name)}</div>`}<div id="pe"></div><button class="btn block" style="margin-top:16px" id="finish">Завершить тренировку</button>` : '<div class="card empty">На эту тренировку никто не придёт.</div>'}</div>`;
-    $app.querySelectorAll("[data-p]").forEach((b) => b.onclick = async () => { const E = people[cur].editor; if (E) await E.flush(); cur = Number(b.dataset.p); draw(); });
+    $app.innerHTML = `<div class="screen no-nav">${people.length ? bar() : ""}${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
+      ${people.length ? `<div id="ghead">${head()}</div><div id="pe"></div><button class="btn block" style="margin-top:16px" id="finish">Завершить тренировку</button>` : '<div class="card empty">На эту тренировку никто не придёт.</div>'}</div>`;
+    // Switching to another person happens in place, so the page does not jump.
+    const bindSw = () => $app.querySelectorAll("[data-gp]").forEach((b) => b.onclick = async () => {
+      const i = people.findIndex((p) => p.client_id === Number(b.dataset.gp));
+      if (i < 0 || i === cur) return;
+      const E = people[cur].editor; if (E) await E.flush();
+      cur = i; swapWho(bar(), head()); bindSw();
+      mountEditor(document.getElementById("pe"), people[cur], wd);
+    });
+    bindSw();
     watchWho();
     if (people[cur]) mountEditor(document.getElementById("pe"), people[cur], wd);
     const fin = document.getElementById("finish");
