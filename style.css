@@ -531,12 +531,15 @@ html:not(.standalone) .screen > .whobar-wrap { top: var(--safe-top); }
 .whobar .av { width: 30px; height: 30px; border-radius: 50%; background: var(--lime-soft); color: var(--green-text); font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .whobar b { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .whobar .ws { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--green-text); white-space: nowrap; flex: none; }
-/* Joint training: small buttons to switch person — under the name plate and inside the bar */
-.sw { height: 34px; padding: 0 10px 0 4px; border-radius: 999px; background: #FFFFFF; border: 1.5px solid var(--line); display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--text); flex: none; }
-.sw .sa { width: 24px; height: 24px; border-radius: 50%; background: var(--chip); color: var(--muted); font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+/* Joint training: the whole group by first name, the one being edited in green */
+.sw { height: 36px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; border: 1.5px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw.on { background: linear-gradient(180deg, #6FA332 0%, #4E8A1C 100%); border-color: transparent; color: #FFFFFF; }
 .sw:active { transform: scale(.96); }
-.with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--muted); margin: -2px 0 8px 4px; }
-.with .sw svg { color: var(--muted); }
-.whobar .sws { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.with { margin: 2px 0 8px; }
+.with .wl { font-size: 13px; color: var(--muted); margin: 0 0 6px 4px; }
+.with .sws, .whobar.g .sws { display: flex; gap: 6px; }
+.with .sw, .whobar.g .sw { flex: 1 1 0; }
+.whobar.g { padding: 0 12px; }
+.whobar.g .sws { flex: 1; min-width: 0; }
 .whobar.show .sw { pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .whobar { transition: none; } }

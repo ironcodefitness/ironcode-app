@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "108";
+const VERSION = "109";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -222,12 +222,13 @@ function title(h, sub = "", right = "") { return `<div class="title"><div class=
 // Pages opened from the profile: back button on the left, name in the middle (like iPhone).
 function subTitle(h, sub = "", back = "#/me") { return `<div class="title sp"><a class="ib" href="${back}" aria-label="Назад">${I.back}</a><div class="tt"><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div><span class="ib-sp"></span></div>`; }
 // Client name that sticks to the top once the big name plate has scrolled away (weights / workout).
-// In a joint training the bar also holds small buttons to switch to the other people.
-function whoBar(name, sub = "", right = "") { return `<div class="whobar-wrap"${right ? "" : ' aria-hidden="true"'}><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}${right ? `<span class="sws">${right}</span>` : ""}</div></div>`; }
-const SWAP_I = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
-function swBtns(others, icon = false) { return others.map((p) => `<button class="sw" data-gp="${p.client_id}" aria-label="Переключиться на ${esc(p.name)}"><span class="sa">${esc(initials(p.name))}</span>${esc(p.name.split(" ")[0])}${icon ? SWAP_I : ""}</button>`).join(""); }
-// «Сегодня в 18:00 вместе с [Виктор ⇄]» under the name plate; lead is already safe HTML.
-function withLine(lead, others) { return `<div class="with"><span>${lead}</span>${swBtns(others, true)}</div>`; }
+function whoBar(name, sub = "") { return `<div class="whobar-wrap" aria-hidden="true"><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}</div></div>`; }
+// Joint training: everyone of the training by first name, the one being edited in green; tap a name to switch.
+function swBtns(people, activeId) { return people.map((p) => `<button class="sw${p.client_id === activeId ? " on" : ""}" data-gp="${p.client_id}" aria-pressed="${p.client_id === activeId}" aria-label="${esc(p.name)}">${esc(p.name.split(" ")[0])}</button>`).join(""); }
+// Under the name plate: «Сегодня в 18:00 тренируются вместе:» and the whole group; lead is already safe HTML.
+function withLine(lead, people, activeId) { return `<div class="with"><div class="wl">${lead}</div><div class="sws">${swBtns(people, activeId)}</div></div>`; }
+// The bar that slides in on scroll, for a joint training: the same row of names.
+function groupBar(people, activeId) { return `<div class="whobar-wrap"><div class="whobar g"><span class="sws">${swBtns(people, activeId)}</span></div></div>`; }
 // After switching to another person: new bar (stays shown if it was) and new name plate in #ghead.
 function swapWho(barHtml, headHtml) {
   const old = $app.querySelector(".whobar-wrap"), was = !!(old && old.querySelector(".whobar.show"));
@@ -1544,9 +1545,8 @@ async function weightsScreen(cid) {
   }
   const plate = (c) => `<a class="who" href="#/client/${c.id}">${I.user} ${esc(c.name)}${c.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(c.schedule_text)}</span>` : ""}</a>`;
   const gp = () => grp.people.find((p) => p.client_id === sel);
-  const others = () => grp.people.filter((p) => p.client_id !== sel);
-  const gBar = () => whoBar(gp().name, "", swBtns(others()));
-  const gHead = () => plate(list.find((c) => c.id === sel) || { id: sel, name: gp().name }) + withLine(`Сегодня в ${esc(grp.training.time)} вместе с`, others());
+  const gBar = () => groupBar(grp.people, sel);
+  const gHead = () => plate(list.find((c) => c.id === sel) || { id: sel, name: gp().name }) + withLine(`Сегодня в ${esc(grp.training.time)} тренируются вместе:`, grp.people, sel);
   $app.innerHTML = `<div class="screen">${cur ? (grp ? gBar() : whoBar(cur.name, cur.schedule_text || "")) : ""}${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
@@ -1614,9 +1614,8 @@ async function workoutScreen(tid) {
   let cur = 0;
   const people = w.people;
   const wd = weekdayOf(w.training.day);
-  const others = () => people.filter((p, i) => i !== cur);
-  const bar = () => people.length > 1 ? whoBar(people[cur].name, "", swBtns(others())) : whoBar(people[0].name, w.training.time);
-  const head = () => `<div class="who">${I.user} ${esc(people[cur].name)}</div>${people.length > 1 ? withLine("Вместе с", others()) : ""}`;
+  const bar = () => people.length > 1 ? groupBar(people, people[cur].client_id) : whoBar(people[0].name, w.training.time);
+  const head = () => `<div class="who">${I.user} ${esc(people[cur].name)}</div>${people.length > 1 ? withLine("Тренируются вместе:", people, people[cur].client_id) : ""}`;
   const draw = () => {
     $app.innerHTML = `<div class="screen no-nav">${people.length ? bar() : ""}${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
       ${people.length ? `<div id="ghead">${head()}</div><div id="pe"></div><button class="btn block" style="margin-top:16px" id="finish">Завершить тренировку</button>` : '<div class="card empty">На эту тренировку никто не придёт.</div>'}</div>`;
