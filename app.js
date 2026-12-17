@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "106";
+const VERSION = "107";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1516,37 +1516,77 @@ async function weightsScreen(cid) {
   const cur = list.find((c) => c.id === sel);
   const wtab = storeGet("wTab") === "progress" ? "progress" : "program";
   const short = (n) => { const p = n.split(" "); return p[0] + (p[1] && /^[A-Za-zА-Яа-яЁё]/.test(p[1]) ? " " + p[1][0] + "." : ""); };
-  $app.innerHTML = `<div class="screen">${cur ? whoBar(cur.name, cur.schedule_text || "") : ""}${title("Рабочие веса")}
+  // Training together today? Then everyone of that training is shown as tabs (like a workout from the schedule).
+  let grp = null;
+  if (cur) {
+    const sch = await api("schedule", { from: state.today, to: state.today }).catch(() => null);
+    const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+    const mins = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+    const t = ((sch && sch.trainings) || []).filter((x) => x.day === state.today && (x.people || []).length > 1 && x.people.some((p) => p.client_id === cur.id))
+      .sort((a, b) => Math.abs(mins(a.time) - nowMin) - Math.abs(mins(b.time) - nowMin))[0];
+    if (t) {
+      const w = await api("workout", { training_id: t.id }).catch(() => null);
+      if (w && w.people.length > 1 && w.people.some((p) => p.client_id === cur.id)) grp = w;
+    }
+  }
+  const tabsHtml = () => `<div class="ptabs stick" id="gtabs">${grp.people.map((p) => `<button class="${p.client_id === sel ? "on" : ""}" data-gp="${p.client_id}">${esc(p.name.split(" ")[0])}<small>${p.programs.length ? "" : "нет системы"}</small></button>`).join("")}</div>`;
+  $app.innerHTML = `<div class="screen">${cur && !grp ? whoBar(cur.name, cur.schedule_text || "") : ""}${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
-    ${cur ? `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(cur.schedule_text)}</span>` : ""}</a>
+    ${cur ? `${grp ? `<div class="muted" style="font-size:13px;margin:12px 0 0">Совместная тренировка сегодня в ${esc(grp.training.time)}</div>${tabsHtml()}` : `<a class="who" href="#/client/${cur.id}">${I.user} ${esc(cur.name)}${cur.schedule_text ? `<span style="margin-left:auto;font-size:13px;font-weight:600;color:var(--green-text)">${esc(cur.schedule_text)}</span>` : ""}</a>`}
     <div class="seg full" style="margin:10px 0 12px"><button class="${wtab === "program" ? "on" : ""}" data-wt="program">Веса</button><button class="${wtab === "progress" ? "on" : ""}" data-wt="progress">Прогресс</button></div><div id="pe"></div>` : '<div class="card empty">Клиентов пока нет</div>'}</div>${nav("weights")}`;
   watchWho();
-  document.getElementById("wq").oninput =(e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
+  document.getElementById("wq").oninput = (e) => { const q = e.target.value.toLowerCase(); $app.querySelectorAll("[data-c]").forEach((b) => { b.style.display = list.find((c) => c.id === Number(b.dataset.c)).name.toLowerCase().includes(q) ? "" : "none"; }); };
   $app.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { location.hash = `#/weights/${b.dataset.c}`; });
   const on = $app.querySelector("#wchips .chip.on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
   // «Веса» / «Прогресс» stays as chosen while switching between clients at the top.
   $app.querySelectorAll("[data-wt]").forEach((b) => b.onclick = () => { storeSet("wTab", b.dataset.wt); weightsScreen(sel); });
-  if (cur && wtab === "progress") {
-    const pg = await run(() => api("progress", { client_id: cur.id }));
+  if (!cur) return;
+  let solo = null; // the person when training alone
+  const person = () => (grp ? grp.people.find((p) => p.client_id === sel) : solo);
+  // Shows the weights (or progress) of the selected person; in a group the tabs switch in place.
+  const show = async () => {
     const el = document.getElementById("pe");
-    if (pg && el) el.innerHTML = progressHtml(pg, "Прогресс появится после первой завершённой тренировки.<br><br>В «Расписании» откройте тренировку клиента, впишите веса и нажмите «Завершить тренировку».");
-  } else if (cur) {
+    if (!el) return;
+    if (wtab === "progress") {
+      el.innerHTML = "";
+      const pg = await run(() => api("progress", { client_id: sel }));
+      if (pg && el.isConnected) el.innerHTML = progressHtml(pg, "Прогресс появится после первой завершённой тренировки.<br><br>В «Расписании» откройте тренировку клиента, впишите веса и нажмите «Завершить тренировку».");
+    } else mountEditor(el, person(), weekdayOf(state.today));
+  };
+  if (grp) {
+    const bindTabs = () => document.querySelectorAll("[data-gp]").forEach((b) => b.onclick = async () => {
+      const id = Number(b.dataset.gp);
+      if (id === sel) return;
+      const E = person() && person().editor; if (E) await E.flush();
+      sel = id; storeSet("wClient", sel);
+      history.replaceState(null, "", `#/weights/${sel}`);
+      $app.querySelectorAll("[data-c]").forEach((c) => c.classList.toggle("on", Number(c.dataset.c) === sel));
+      document.getElementById("gtabs").outerHTML = tabsHtml(); bindTabs();
+      await show();
+    });
+    bindTabs();
+  } else if (wtab === "program") {
     const w = await run(() => api("workout", { client_id: cur.id }));
     if (!w) return;
-    const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
-    // Saves today's weights of the shown day into «Прогресс»; the weights stay in the program.
-    const pe = document.getElementById("pe");
-    pe.insertAdjacentHTML("afterend", '<button class="btn block" style="margin-top:16px" id="wlog">Записать в прогресс</button>');
-    const btn = document.getElementById("wlog");
-    btn.onclick = async () => {
-      if (!E.program) return toast("Сначала создайте программу");
-      btn.disabled = true;
-      await E.flush();
-      await run(() => api("workout_finish", { entries: [{ client_id: cur.id, program_id: E.program.id, day: E.day }] }), "Записано в прогресс");
-      btn.disabled = false;
-    };
+    solo = w.people[0];
   }
+  await show();
+  if (wtab !== "program") return;
+  // Saves today's weights of the shown day into «Прогресс»; the weights stay in the program.
+  // In a group: everyone whose weights were opened, like «Завершить тренировку» in the schedule.
+  const pe = document.getElementById("pe");
+  if (!pe) return;
+  pe.insertAdjacentHTML("afterend", '<button class="btn block" style="margin-top:16px" id="wlog">Записать в прогресс</button>');
+  const btn = document.getElementById("wlog");
+  btn.onclick = async () => {
+    const ps = (grp ? grp.people : [solo]).filter((p) => p && p.editor && p.editor.program);
+    if (!ps.length) return toast("Сначала создайте программу");
+    btn.disabled = true;
+    for (const p of ps) await p.editor.flush();
+    await run(() => api("workout_finish", { entries: ps.map((p) => ({ client_id: p.client_id, program_id: p.editor.program.id, day: p.editor.day })) }), "Записано в прогресс");
+    btn.disabled = false;
+  };
 }
 
 // Group workout from the schedule
