@@ -537,9 +537,10 @@ html:not(.standalone) .screen > .whobar-wrap { top: var(--safe-top); }
 .sw:active { transform: scale(.96); }
 .with { margin: 2px 0 8px; }
 .with .wl { font-size: 13px; color: var(--muted); margin: 0 0 6px 4px; }
-.with .sws, .whobar.g .sws { display: flex; gap: 6px; }
-.with .sw, .whobar.g .sw { flex: 1 1 0; }
-.whobar.g { padding: 0 12px; }
-.whobar.g .sws { flex: 1; min-width: 0; }
-.whobar.show .sw { pointer-events: auto; }
+.with .sws { display: flex; gap: 6px; }
+.with .sw { flex: 1 1 0; }
+.whobar .bubs { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.bub { width: 36px; height: 36px; border-radius: 50%; padding: 0; background: #FFFFFF; border: 1.5px solid var(--line); color: #4C5247; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.bub:active { transform: scale(.92); }
+.whobar.show .bub { pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .whobar { transition: none; } }

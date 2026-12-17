@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "109";
+const VERSION = "110";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -227,8 +227,13 @@ function whoBar(name, sub = "") { return `<div class="whobar-wrap" aria-hidden="
 function swBtns(people, activeId) { return people.map((p) => `<button class="sw${p.client_id === activeId ? " on" : ""}" data-gp="${p.client_id}" aria-pressed="${p.client_id === activeId}" aria-label="${esc(p.name)}">${esc(p.name.split(" ")[0])}</button>`).join(""); }
 // Under the name plate: «Сегодня в 18:00 тренируются вместе:» and the whole group; lead is already safe HTML.
 function withLine(lead, people, activeId) { return `<div class="with"><div class="wl">${lead}</div><div class="sws">${swBtns(people, activeId)}</div></div>`; }
-// The bar that slides in on scroll, for a joint training: the same row of names.
-function groupBar(people, activeId) { return `<div class="whobar-wrap"><div class="whobar g"><span class="sws">${swBtns(people, activeId)}</span></div></div>`; }
+// The bar that slides in on scroll, for a joint training: like the single one (initials + full name of the person
+// being edited), plus small round initials of the others on the right — tap one to switch.
+function groupBar(people, activeId) {
+  const a = people.find((p) => p.client_id === activeId) || people[0];
+  const bubs = people.filter((p) => p !== a).map((p) => `<button class="bub" data-gp="${p.client_id}" aria-label="Переключиться на ${esc(p.name)}">${esc(initials(p.name))}</button>`).join("");
+  return `<div class="whobar-wrap"><div class="whobar"><span class="av">${esc(initials(a.name))}</span><b>${esc(a.name)}</b><span class="bubs">${bubs}</span></div></div>`;
+}
 // After switching to another person: new bar (stays shown if it was) and new name plate in #ghead.
 function swapWho(barHtml, headHtml) {
   const old = $app.querySelector(".whobar-wrap"), was = !!(old && old.querySelector(".whobar.show"));
