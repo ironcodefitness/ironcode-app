@@ -467,3 +467,7 @@ body[data-page="settings"] #app, body[data-page="payments"] #app, body[data-page
 /* While swiping, the top of the pages stays square and the gap fades into the top bar colour,
    so there is no visible line under the status bar — the pages just slide. */
 html.paging, html.paging body { background: linear-gradient(180deg, #EEF1EA 0, #EEF1EA 60px, #D9DFD2 220px, #D6DCCF 100%) !important; }
+
+/* Filters and small switches: clean, no drop shadows (they looked heavy and got cut into a box by the scroll strip) */
+.chip, .chip.on, .seg, .seg button.on, .day, .day.on { box-shadow: none !important; }
+.chip:not(.on) { box-shadow: inset 0 1px 0 rgba(255,255,255,.85) !important; }
