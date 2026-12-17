@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "95";
+const VERSION = "96";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -31,7 +31,7 @@ const READ_ACTIONS = new Set(["me", "home", "today", "schedule", "week_rules", "
 // Screens open instantly from the last loaded data; fresh data is fetched in the background
 // and the screen is quietly redrawn only if something changed. Any change (save, mark, pay…) clears it.
 const NO_CACHE = new Set(["me", "login_poll", "preview"]);
-const EDIT_PAGES = new Set(["weights", "trainer", "workout"]); // never redrawn under the user's fingers
+const EDIT_PAGES = new Set(["weights", "me", "workout"]); // never redrawn under the user's fingers
 const apiCache = new Map();
 let cacheGen = 0;
 function clearApiCache() { apiCache.clear(); cacheGen++; if (typeof liveTabs !== "undefined") liveTabs.clear(); }
@@ -170,18 +170,19 @@ function loading() { if (!quiet) $app.innerHTML = '<div class="spin" aria-label=
 // - only on the first and last icon it runs a little past its place into the edge (≈15 % of its width)
 //   and comes back. In the middle it lands without any bounce.
 // Drawn with transforms only (smooth on iPhone). Positions are in cells (6 equal cells).
-const PILL_W = 100 / 6;
-function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(5 - b) * PILL_W}%`; }
+const NAV_N = 5; // icons in the bottom bar
+const PILL_W = 100 / NAV_N;
+function pillEdges(p, a, b) { p.style.left = `${a * PILL_W}%`; p.style.right = `${(NAV_N - 1 - b) * PILL_W}%`; }
 function pillMove(p, to, from, start) {
   p.style.transition = "border-radius .5s, background .3s";
   pillEdges(p, to, to);
   if (to === from || !p.animate) return;
-  const c = p.parentElement.clientWidth / 6, dist = Math.abs(to - from);
+  const c = p.parentElement.clientWidth / NAV_N, dist = Math.abs(to - from);
   p.style.transformOrigin = "50% 50%";
   // position of the pill's centre relative to its place, and its width — in cells
   const at = (x, w = 1) => ({ transform: `translateX(${(x - to) * c}px) scaleX(${w})` });
   const first = start ? at((start[0] + start[1]) / 2, start[1] - start[0] + 1) : at(from);
-  const edge = to === 0 || to === 5;
+  const edge = to === 0 || to === NAV_N - 1;
   const go = "cubic-bezier(.25,.8,.25,1)";
   const frames = [{ ...first, offset: 0, easing: go }];
   if (dist === 1 && !start) frames.push({ ...at(from + (to - from) * 0.3, 1.1), offset: 0.3, easing: go });
@@ -197,16 +198,16 @@ function pillMove(p, to, from, start) {
 }
 let navLast = -1;
 function nav(active) {
-  const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["trainer", "Тренер", I.trend]];
-  const moreOn = ["more", "payments", "notes", "broadcast", "settings"].includes(active);
-  const idx = moreOn ? 5 : Math.max(0, items.findIndex(([k]) => k === active));
+  const items = [["today", "Главная", I.home], ["clients", "Клиенты", I.users], ["schedule", "Расписание", I.cal], ["weights", "Веса", I.dumbbell], ["me", "Профиль", I.user]];
+  // Everything of the trainer's own (program, progress, payments, notes, broadcast, settings) lives under «Профиль».
+  if (["trainer", "more", "payments", "notes", "broadcast", "settings"].includes(active)) active = "me";
+  const idx = Math.max(0, items.findIndex(([k]) => k === active));
   const from = navLast < 0 ? idx : navLast;
   navLast = idx;
   if (from !== idx) requestAnimationFrame(() => requestAnimationFrame(() => {
     const p = document.querySelector("#app .nav .pill"); if (p) pillMove(p, idx, from);
   }));
-  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(5 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}
-    <a href="#/more" class="${moreOn ? "on" : ""}" aria-label="Ещё">${I.gear}<span>Ещё</span></a></div></nav>`;
+  return `<nav class="nav" aria-label="Разделы"><div class="in"><span class="pill" style="left:${from * PILL_W}%;right:${(NAV_N - 1 - from) * PILL_W}%"></span>${items.map(([k, t, ic]) => `<a href="#/${k}" class="${k === active ? "on" : ""}" aria-label="${t}">${ic}<span>${t}</span></a>`).join("")}</div></nav>`;
 }
 function topbar(href, right = "") { return `<div class="topbar">${href ? `<a class="back" href="${href}" aria-label="Назад">${I.back}</a>` : ""}<div class="grow"></div>${right}</div>`; }
 function title(h, sub = "", right = "") { return `<div class="title"><div><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${right}</div>`; }
@@ -260,18 +261,6 @@ function promptSheet(t, value = "", placeholder = "", okText = "Сохранит
 async function copyText(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); }
   catch { await promptSheet("Скопируйте", text, "", "Готово"); }
-}
-// «Ещё»: its own section (the gear in the bottom bar), opened as a full page.
-async function moreScreen() {
-  $app.innerHTML = `<div class="screen">${title("Ещё")}<div class="grid2">
-    <a class="tile" href="#/payments">${I.card}Абонементы</a><a class="tile" href="#/notes">${I.note}Заметки</a>
-    <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a>
-    <button class="tile" id="share" style="grid-column:1/-1">${svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>')}Поделиться ссылкой для клиентов</button></div></div>${nav("more")}`;
-  $app.querySelector("#share").onclick = async () => {
-    const url = `https://t.me/${state.me.bot_username || "ironcodefitness_bot"}`;
-    if (navigator.share) { try { await navigator.share({ url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
-    copyText(url, "Ссылка скопирована — вставьте её в любой чат");
-  };
 }
 
 // ---------- login ----------
@@ -477,12 +466,13 @@ function route() {
     case "move": return moveScreen(Number(a));
     case "weights": return weightsScreen(a ? Number(a) : null);
     case "workout": return workoutScreen(Number(a));
-    case "trainer": return trainerScreen(qs.get("tab") || "program");
+    case "me": return trainerScreen(qs.get("tab") === "progress" ? "progress" : "program");
+    case "trainer": location.replace("#/me" + (qs.get("tab") ? "?tab=" + qs.get("tab") : "")); return;
     case "payments": return paymentsScreen(a);
     case "notes": return notesScreen();
     case "broadcast": return broadcastScreen(a);
     case "settings": return settingsScreen();
-    case "more": return moreScreen();
+    case "more": location.replace("#/me"); return;
     case "preview": return previewScreen(Number(a));
     default: return todayScreen();
   }
@@ -853,8 +843,8 @@ function localToday() { const d = new Date(), p = (n) => String(n).padStart(2, "
 // Swipe between the main sections like in Instagram: while the finger moves, the current section and the
 // next one are both visible side by side, and you can drag back and forth. The neighbour is drawn from its
 // last look (saved every time a section finishes drawing). Strips that scroll sideways keep their own swipe.
-const TAB_ORDER = ["today", "clients", "schedule", "weights", "trainer", "more"];
-const TAB_NAMES = { today: "Главная", clients: "Клиенты", schedule: "Расписание", weights: "Веса", trainer: "Тренер", more: "Ещё" };
+const TAB_ORDER = ["today", "clients", "schedule", "weights", "me"];
+const TAB_NAMES = { today: "Главная", clients: "Клиенты", schedule: "Расписание", weights: "Веса", me: "Профиль" };
 const tabSnap = {};
 (function snapTabs() {
   let t = 0;
@@ -1485,16 +1475,28 @@ async function trainerScreen(tab) {
   loading();
   const me = await run(() => api("self"));
   if (!me) return;
-  $app.innerHTML = `<div class="screen">${title("Мои тренировки", "Ваша программа и рост весов")}
+  // «Профиль» (like the profile tab in Instagram): who I am, my tools, and my own program and progress.
+  $app.innerHTML = `<div class="screen">
+    <div class="prof"><img src="${LOGO}" alt=""><div><h1>${esc(state.me.name || "Тренер")}</h1><div class="sub">Тренер · Iron Code Fitness</div></div></div>
+    <div class="grid2">
+      <a class="tile" href="#/payments">${I.card}Абонементы</a><a class="tile" href="#/notes">${I.note}Заметки</a>
+      <a class="tile" href="#/broadcast">${I.bell}Рассылка</a><a class="tile" href="#/settings">${I.gear}Настройки</a>
+      <button class="tile" id="share" style="grid-column:1/-1">${svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>')}Поделиться ссылкой для клиентов</button></div>
+    <div class="label" style="margin:20px 2px 8px">Мои тренировки</div>
     <div class="seg full" style="margin-bottom:12px"><button class="${tab === "program" ? "on" : ""}" data-t="program">Программа</button><button class="${tab === "progress" ? "on" : ""}" data-t="progress">Прогресс</button></div>
-    <div id="pe"></div>${tab === "program" ? '<button class="btn block" style="margin-top:16px" id="log">Записать тренировку</button>' : ""}</div>${nav("trainer")}`;
-  $app.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { location.hash = `#/trainer?tab=${b.dataset.t}`; });
+    <div id="pe"></div>${tab === "program" ? '<button class="btn block" style="margin-top:16px" id="log">Записать тренировку</button>' : ""}</div>${nav("me")}`;
+  $app.querySelector("#share").onclick = async () => {
+    const url = `https://t.me/${state.me.bot_username || "ironcodefitness_bot"}`;
+    if (navigator.share) { try { await navigator.share({ url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    copyText(url, "Ссылка скопирована — вставьте её в любой чат");
+  };
+  $app.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { location.hash = `#/me?tab=${b.dataset.t}`; });
   if (tab === "program") {
     const w = await run(() => api("workout", { client_id: me.id }));
     if (!w) return;
     w.people[0].days = [1, 3, 5]; // trainer's own training days: Mon, Wed, Fri
     const E = mountEditor(document.getElementById("pe"), w.people[0], weekdayOf(state.today));
-    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/trainer?tab=progress"; };
+    document.getElementById("log").onclick = async () => { if (!E.program) return toast("Сначала создайте программу"); await E.flush(); if (await run(() => api("workout_finish", { entries: [{ client_id: me.id, program_id: E.program.id, day: E.day }] }), "Тренировка записана в прогресс")) location.hash = "#/me?tab=progress"; };
   } else {
     const pg = await run(() => api("progress", { client_id: me.id }));
     if (!pg) return;
