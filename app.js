@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "111";
+const VERSION = "112";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -222,7 +222,7 @@ function title(h, sub = "", right = "") { return `<div class="title"><div class=
 // Pages opened from the profile: back button on the left, name in the middle (like iPhone).
 function subTitle(h, sub = "", back = "#/me") { return `<div class="title sp"><a class="ib" href="${back}" aria-label="Назад">${I.back}</a><div class="tt"><h1>${esc(h)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div><span class="ib-sp"></span></div>`; }
 // Client name that sticks to the top once the big name plate has scrolled away (weights / workout).
-function whoBar(name, sub = "") { return `<div class="whobar-wrap" aria-hidden="true"><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b>${sub ? `<span class="ws">${esc(sub)}</span>` : ""}</div></div>`; }
+function whoBar(name) { return `<div class="whobar-wrap" aria-hidden="true"><div class="whobar"><span class="av">${esc(initials(name))}</span><b>${esc(name)}</b></div></div>`; }
 // Joint training: everyone of the training by first name, the one being edited in green; tap a name to switch.
 function swBtns(people, activeId) { return people.map((p) => `<button class="sw${p.client_id === activeId ? " on" : ""}" data-gp="${p.client_id}" aria-pressed="${p.client_id === activeId}" aria-label="${esc(p.name)}">${esc(p.name.split(" ")[0])}</button>`).join(""); }
 // Under the name plate: «Сегодня в 18:00 тренируются вместе:» and the whole group; lead is already safe HTML.
@@ -1552,7 +1552,7 @@ async function weightsScreen(cid) {
   const gp = () => grp.people.find((p) => p.client_id === sel);
   const gBar = () => groupBar(grp.people, sel);
   const gHead = () => plate(list.find((c) => c.id === sel) || { id: sel, name: gp().name }) + withLine(`Сегодня в ${esc(grp.training.time)} тренируются вместе:`, grp.people, sel);
-  $app.innerHTML = `<div class="screen">${cur ? (grp ? gBar() : whoBar(cur.name, cur.schedule_text || "")) : ""}${title("Рабочие веса")}
+  $app.innerHTML = `<div class="screen">${cur ? (grp ? gBar() : whoBar(cur.name)) : ""}${title("Рабочие веса")}
     <label class="search">${I.search}<input type="search" id="wq" placeholder="Поиск клиента…" aria-label="Поиск клиента"></label>
     <div class="chips" id="wchips" style="margin:12px 0 2px">${list.map((c) => `<button class="chip ${c.id === sel ? "on" : ""}" data-c="${c.id}">${esc(short(c.name))}</button>`).join("")}</div>
     ${cur ? `${grp ? `<div id="ghead">${gHead()}</div>` : plate(cur)}
@@ -1619,7 +1619,7 @@ async function workoutScreen(tid) {
   let cur = 0;
   const people = w.people;
   const wd = weekdayOf(w.training.day);
-  const bar = () => people.length > 1 ? groupBar(people, people[cur].client_id) : whoBar(people[0].name, w.training.time);
+  const bar = () => people.length > 1 ? groupBar(people, people[cur].client_id) : whoBar(people[0].name);
   const head = () => `<div class="who">${I.user} ${esc(people[cur].name)}</div>${people.length > 1 ? withLine("Тренируются вместе:", people, people[cur].client_id) : ""}`;
   const draw = () => {
     $app.innerHTML = `<div class="screen no-nav">${people.length ? bar() : ""}${topbar("#/schedule")}${title("Тренировка", `${shortDay(w.training.day)} · ${w.training.time}${people.length > 1 ? " · совместная" : ""}`)}
