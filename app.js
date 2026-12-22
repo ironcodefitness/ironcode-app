@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "113";
+const VERSION = "114";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -632,7 +632,7 @@ async function todayScreen() {
   const renew = d.renew.map((c) => `<a class="row" href="#/client/${c.id}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc(c.tariff_text)}</span></span>
     <span class="badge ${c.state === "expired" ? "bad" : "warn"}">${esc(c.state === "expired" && c.label === "не оплачено" ? "истёк" : c.label)}</span></a>`).join("");
   const isToday = d.trainings_day === d.today;
-  const tr = d.trainings.map((t) => `<div class="row"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
+  const tr = d.trainings.map((t) => `<div class="row" data-go="1" role="button" style="cursor:pointer"><span style="width:62px"><b style="font-size:18px">${t.time}</b><br><span class="dim" style="font-size:11px;font-weight:700">${isToday ? "СЕГОДНЯ" : "ЗАВТРА"}</span></span>
     <span class="grow">${t.people.map((p) => `<span class="t" style="display:flex;align-items:center;gap:8px"><span class="dot g"></span>${esc(p.name)}</span>${p.unpaid ? '<span class="s" style="margin:-2px 0 2px 16px;color:var(--red-text)">не оплачено</span>' : ""}`).join("")}</span></div>`).join("");
   $app.innerHTML = `<div class="screen">
     ${title("Главная", humanDay(d.today).toLowerCase())}
@@ -653,11 +653,14 @@ async function todayScreen() {
   };
   $app.querySelector('[data-st="all"]').onclick = () => peopleSheet("Всего тренируются", people, false);
   $app.querySelector('[data-st="paying"]').onclick = () => peopleSheet("Платят", payingList, true);
-  $app.querySelector('[data-st="today"]').onclick = () => {
+  // The «today» tile and any training below (any name in it) open the schedule list on that day.
+  const goSched = (day) => {
     state.today = localToday();
-    sched.view = "list"; storeSet("schedView", "list"); sched.day = state.today; sched.wd = null; sched.data = null; sched.jump = true;
+    sched.view = "list"; storeSet("schedView", "list"); sched.day = day || state.today; sched.wd = null; sched.data = null; sched.jump = !day || day === state.today;
     location.hash = "#/schedule";
   };
+  $app.querySelector('[data-st="today"]').onclick = () => goSched();
+  $app.querySelectorAll("[data-go]").forEach((r) => r.onclick = () => goSched(d.trainings_day));
 }
 
 // =====================================================================
@@ -1398,7 +1401,7 @@ async function moveScreen(pid) {
       <div class="weeknav"><button class="back" data-week="-7" aria-label="Пред. неделя">${I.left}</button><b>Новый день</b><button class="back" data-week="7" aria-label="След. неделя">${I.right}</button></div>
       <div class="days">${days.join("")}</div><div class="label h" style="margin:16px 2px 8px">Время</div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${cells || '<div class="muted" style="grid-column:1/-1">Нет рабочих часов</div>'}</div>
-      <button class="btn soft block" style="margin-top:8px" id="other">Другое время…</button>
+      ${(() => { const custom = st.time && !cells.includes(`data-time="${st.time}"`); return `<label class="btn ${custom ? "" : "soft"} block" style="margin-top:8px;position:relative;overflow:hidden">${custom ? `Другое время · ${st.time}` : "Другое время…"}<input type="time" id="other" value="${st.time || "10:00"}" aria-label="Другое время" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0"></label>`; })()}
       <div class="label h" style="margin:18px 2px 8px">Что переносим</div>
       <div class="seg full"><button class="${st.all ? "" : "on"}" data-all="0">Только эту</button><button class="${st.all ? "on" : ""}" data-all="1">Все следующие</button></div>
       <p class="muted" style="font-size:14px;text-align:center;margin:16px 0 10px">Клиент получит уведомление в Telegram</p>
@@ -1407,7 +1410,10 @@ async function moveScreen(pid) {
     $app.querySelectorAll("[data-time]").forEach((b) => b.onclick = () => { st.time = b.dataset.time; draw(); });
     $app.querySelectorAll("[data-all]").forEach((b) => b.onclick = () => { st.all = b.dataset.all === "1"; draw(); });
     $app.querySelectorAll("[data-week]").forEach((b) => b.onclick = async () => { const from = addDays(st.data.from, Number(b.dataset.week)); const r = await run(() => api("schedule", { from, to: addDays(from, 6) })); if (r) { st.data = r; st.day = from; st.time = null; draw(); } });
-    document.getElementById("other").onclick = async () => { const v = await promptSheet("Другое время", "", "Например 07:30"); if (v && /^\d{1,2}[:.]\d{2}$/.test(v)) { st.time = v.replace(".", ":").padStart(5, "0"); draw(); } else if (v) toast("Напишите время так: 07:30"); };
+    // Opens the iPhone time wheel; the chosen time is taken when the wheel closes.
+    const ot = document.getElementById("other");
+    const takeTime = () => { const v = (ot.value || "").slice(0, 5); if (/^\d{2}:\d{2}$/.test(v) && v !== st.time) { st.time = v; draw(); } };
+    ot.addEventListener("change", takeTime); ot.addEventListener("blur", takeTime);
     document.getElementById("go").onclick = async () => { if (await run(() => api("move", { pid, day: st.day, time: st.time, all: st.all }), "Перенесено")) { sched.data = null; sched.day = st.day; location.hash = "#/schedule"; } };
   };
   draw();
