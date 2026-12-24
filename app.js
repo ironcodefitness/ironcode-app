@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "114";
+const VERSION = "115";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1323,8 +1323,6 @@ async function addToSlotSheet(day, time, weeklyDefault = false) {
   if (!data) return;
   const slot = sched.data && sched.data.trainings.find((t) => t.day === day && t.time === time);
   const inSlot = new Set(slot ? slot.people.map((p) => p.client_id) : []);
-  const max = (sched.data && sched.data.group_max) || 3;
-  if (inSlot.size >= max) return toast(`В это время уже ${inSlot.size} из ${max} — группа заполнена`);
   const list = data.clients.filter((c) => c.tariff !== "online" && !c.away && !inSlot.has(c.id));
   let picked = null, weekly = weeklyDefault;
   const sh = openSheet(`${sheetHead(`${shortDay(day)}, ${time}`)}<div class="muted" style="font-size:14px">Выберите клиента</div>
@@ -1386,13 +1384,12 @@ async function moveScreen(pid) {
     const tr = st.data.trainings.filter((t) => t.day === st.day);
     const times = [...new Set([...wh, ...tr.filter((t) => t.people.length).map((t) => t.time)])].sort();
     const busy = tr.filter((t) => t.people.length && !(st.day === src.t.day && t.time === src.t.time && t.people.length === 1)).map((t) => t.time);
-    const max = st.data.group_max || 3;
     const cells = times.map((time) => {
       const t = tr.find((x) => x.time === time);
       const n = t ? t.people.length : 0;
       const same = st.day === src.t.day && time === src.t.time;
       const overlap = n === 0 && clashes(time, busy);
-      const full = n >= max || same || overlap;
+      const full = same || overlap; // no limit on people in one time: the trainer decides
       const note = same ? "сейчас" : overlap ? "рядом другая" : n === 0 ? "свободно" : esc(t.people.map((p) => (p.name || "").split(" ")[0]).join(", "));
       const on = time === st.time;
       return `<button class="day ${on ? "on" : ""}" style="height:58px;${full && !on ? "opacity:.4" : ""}" ${full ? "disabled" : `data-time="${time}"`}><b>${time}</b><span style="font-size:12px;max-width:100%;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${note}</span></button>`;
@@ -1787,7 +1784,6 @@ async function settingsScreen() {
     <div class="card flat" style="margin-top:10px;font-size:14px;line-height:1.5">Оплата за месяц — на последней тренировке месяца, на которую клиент придёт. Всего в месяц: <b class="green">${st.total} €</b></div>
     <div class="sec"><h2>Рабочий график</h2></div><div class="muted" style="font-size:14px;margin:-4px 2px 8px">Время через запятую — из него строятся свободные слоты.</div>
     <div class="list">${[1, 2, 3, 4, 5, 6, 7].map((w) => `<label class="row"><b style="width:30px">${DOW_SHORT[w]}</b><textarea class="input wh" data-wh="${w}" rows="${(wh[String(w)] || []).join(", ").length > 30 ? 2 : 1}" placeholder="выходной">${esc((wh[String(w)] || []).join(", "))}</textarea></label>`).join("")}</div>
-    <label class="field"><span>Максимум человек в группе</span><input class="input" id="gmax" inputmode="numeric" value="${me.settings.group_max}"></label>
     <div class="sec"><h2>Правила для клиентов</h2></div>
     <textarea class="input" id="rules" rows="7" aria-label="Правила для клиентов" style="font-size:14px">${esc(me.settings.rules || "")}</textarea>
     <button class="btn block" style="margin-top:16px" id="save">Сохранить</button></div>${nav("settings")}`;
@@ -1801,7 +1797,7 @@ async function settingsScreen() {
       work_hours[i.dataset.wh] = [...new Set(times.map((t) => t.padStart(5, "0")))].sort();
     });
     if (bad) return toast("Время пишите так: 08:00, 09:30");
-    if (await run(() => api("settings_save", { prices, work_hours, group_max: Number(document.getElementById("gmax").value) || 3, rules: document.getElementById("rules").value }), "Сохранено")) { sched.data = null; settingsScreen(); }
+    if (await run(() => api("settings_save", { prices, work_hours, rules: document.getElementById("rules").value }), "Сохранено")) { sched.data = null; settingsScreen(); }
   };
 }
 
