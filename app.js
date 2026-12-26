@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "117";
+const VERSION = "118";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -627,6 +627,14 @@ async function todayScreen() {
   // Small line under the tiles: money for the month being collected (from the 20th it is already the next month).
   const eur = (n) => Number(n || 0).toLocaleString("ru-RU") + " €";
   const cap = (x) => (x || "").charAt(0).toUpperCase() + (x || "").slice(1);
+  // Paid ahead = paid for this month before its collection started (the 20th of the month before).
+  // They are left out of the line until their next real payment is due.
+  if (pm && /^\d{4}-\d{2}$/.test(pm.period)) {
+    const [y, m] = pm.period.split("-").map(Number);
+    const from = new Date(y, m - 2, 20).getTime();
+    const real = pm.paid.filter((x) => !x.date || new Date(x.date).getTime() >= from);
+    pm.paid = real; pm.received = real.reduce((a, x) => a + (x.amount || 0), 0); pm.expected = pm.received + (pm.owed || 0);
+  }
   const payLine = pm ? `<a href="#/payments" class="payline">
       <div class="pl1"><b>${esc(cap(pm.period_name || new Date(pm.period + "-15T12:00:00").toLocaleString("ru-RU", { month: "long" })))}</b><span><b class="green">${eur(pm.received)}</b> <span class="muted">из ${eur(pm.expected)}</span></span></div>
       <div class="progress"><div style="width:${pm.expected ? Math.round(pm.received / pm.expected * 100) : 0}%"></div></div>
