@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "116";
+const VERSION = "117";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -622,8 +622,15 @@ function renderGuest() {
 // =====================================================================
 async function todayScreen() {
   loading();
-  const [d, cl] = await Promise.all([run(() => api("today")), run(() => getClients(true))]);
+  const [d, cl, pm] = await Promise.all([run(() => api("today")), run(() => getClients(true)), api("payments").catch(() => null)]);
   if (!d || !cl) return;
+  // Small line under the tiles: money for the month being collected (from the 20th it is already the next month).
+  const eur = (n) => Number(n || 0).toLocaleString("ru-RU") + " €";
+  const cap = (x) => (x || "").charAt(0).toUpperCase() + (x || "").slice(1);
+  const payLine = pm ? `<a href="#/payments" class="payline">
+      <div class="pl1"><b>${esc(cap(pm.period_name || new Date(pm.period + "-15T12:00:00").toLocaleString("ru-RU", { month: "long" })))}</b><span><b class="green">${eur(pm.received)}</b> <span class="muted">из ${eur(pm.expected)}</span></span></div>
+      <div class="progress"><div style="width:${pm.expected ? Math.round(pm.received / pm.expected * 100) : 0}%"></div></div>
+      <div class="pl2 muted"><span>Оплатили ${plural(pm.paid.length, "человек", "человека", "человек")}</span><span>${pm.unpaid.length ? `осталось ${eur(pm.owed)} · ${plural(pm.unpaid.length, "человек", "человека", "человек")}` : "все оплатили"}</span></div></a>` : "";
   state.today = d.today;
   // Who trains with me, and who of them actually brings money.
   const g = groupPeople(cl.clients);
@@ -637,6 +644,7 @@ async function todayScreen() {
   $app.innerHTML = `<div class="screen">
     ${title("Главная", humanDay(d.today).toLowerCase())}
     <div class="stats"><button type="button" class="stat" data-st="all"><b>${people.length}</b><span>Всего тренируются</span></button><button type="button" class="stat" data-st="paying" style="background:var(--lime-soft)"><b class="green">${payingList.length}</b><span>Платят</span></button><button type="button" class="stat" data-st="today"><b>${d.stats.today}</b><span>Тренировок сегодня</span></button></div>
+    ${payLine}
     ${d.newbies.length ? `<div class="sec"><h2>Новые клиенты <span class="count">${d.newbies.length}</span></h2></div><div class="list">${d.newbies.map((c) => `<a class="row" href="#/client/${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Заполнил анкету — укажите тариф и расписание</span></span><span class="chev">${I.right}</span></a>`).join("")}</div>` : ""}
     <div class="sec"><h2>Скоро продлевать ${d.renew.length ? `<span class="count">${d.renew.length}</span>` : ""}</h2></div>
     ${d.renew.length ? `<div class="list">${renew}</div>` : `<div class="card empty">Все оплатили</div>`}
