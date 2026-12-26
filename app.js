@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "115";
+const VERSION = "116";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -698,7 +698,7 @@ async function clientsScreen() {
   if (!data) return;
   const cs = data.clients;
   const F = [
-    ["all", "Все", () => true], ["paying", "Платят", (c) => groupPeople([c]).paying.length > 0], ["ahead", "Наперёд", isAhead], ["unpaid", "Не оплатили", (c) => c.pay && c.pay.state === "expired" && !c.away], ["new", "Новые", (c) => c.status === "new" || (c.linked && !c.form_done)],
+    ["all", "Все", () => true], ["paying", "Платят", (c) => groupPeople([c]).paying.length > 0], ["ahead", "Наперёд", isAhead], ["unpaid", "Не оплатили", (c) => c.pay && c.pay.state === "expired"], ["new", "Новые", (c) => c.status === "new" || (c.linked && !c.form_done)],
     ["3x", "3 р/нед", (c) => c.tariff === "3x"], ["2x", "2 р/нед", (c) => c.tariff === "2x"], ["online", "Онлайн", (c) => c.tariff === "online"],
     ["pack", "Пакет", (c) => c.tariff === "pack"], ["free", "Бесплатно", (c) => c.tariff === "free"], ["trial", "Новички", (c) => c.tariff === "trial"],
     ["nutrition", "Питание", (c) => c.nutrition], ["away", "Отсутствуют", (c) => c.away],

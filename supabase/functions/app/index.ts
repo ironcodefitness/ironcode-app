@@ -691,7 +691,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         if (c.status !== "active") continue;
         const st = payState(c, pu.get(c.id), today);
         if (st.state === "ok" || st.state === "soon" || st.state === "none") active++;
-        if ((st.state === "soon" || st.state === "expired") && !c.away) renew.push({ id: c.id, name: c.name, tariff_text: tariffText(c), state: st.state, label: st.label });
+        if (st.state === "soon" || st.state === "expired") renew.push({ id: c.id, name: c.name, tariff_text: tariffText(c), state: st.state, label: st.label });
       }
       renew.sort((a, z) => (a.state === z.state ? 0 : a.state === "expired" ? -1 : 1));
       const tq = async (day: string) => (await q(db.from("trainings").select("id, day, time, participations(id, status, attendance, client_id, clients(name, is_self))").eq("day", day).order("time")))
@@ -977,7 +977,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
         }
         const pp = pays.find((p: any) => p.client_id === c.id);
         if (pp) paid.push({ ...base, payment_id: pp.id, date: pp.paid_at, amount: pp.amount });
-        else if (!c.away) unpaid.push({ ...base, due: c.tariff === "online" ? "онлайн" : "месяц" });
+        else unpaid.push({ ...base, due: c.tariff === "online" ? "онлайн" : "месяц" }); // away clients pay too (trainer's rule)
       }
       const received = paid.reduce((a, p) => a + p.amount, 0);
       const owed = unpaid.reduce((a, p) => a + p.price, 0);
