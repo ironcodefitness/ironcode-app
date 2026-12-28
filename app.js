@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "119";
+const VERSION = "120";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -683,7 +683,13 @@ async function todayScreen() {
 // TRAINER: Clients
 // =====================================================================
 let clientsCache = null;
-async function getClients(force) { if (!clientsCache || force) clientsCache = await api("clients"); return clientsCache; }
+// A person becomes a client only after registering through the bot (anketa filled), or when the trainer adds them by hand.
+// A newbie added for one trial training, or someone who only pressed «Start», is not shown among clients.
+const isRealClient = (c) => c.form_done || (c.status === "active" && c.tariff !== "trial");
+async function getClients(force) {
+  if (!clientsCache || force) { const r = await api("clients"); clientsCache = r ? { ...r, clients: (r.clients || []).filter(isRealClient) } : r; }
+  return clientsCache;
+}
 const clientsUi = { filter: "all", q: "" };
 
 function payBadge(c) {
