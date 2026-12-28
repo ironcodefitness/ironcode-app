@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "118";
+const VERSION = "119";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -731,7 +731,7 @@ async function clientsScreen() {
       if (c.linked) lines.push(`<span class="s" style="display:flex;gap:6px;align-items:center"><span class="dot"></span>${c.form_done ? lastSeen(c.last_seen_at) : "заполняет анкету"}</span>`);
       else lines.push(`<span class="s amber">не подключён к боту</span>`);
       if (c.away) lines.push(`<span class="s amber">${c.away_reason === "sick" ? "Болеет" : "Отсутствует"}${c.away_note ? " · " + esc(c.away_note) : ""}</span>`);
-      return `<a class="row" href="#/client/${c.id}" style="align-items:flex-start;padding:14px 16px"><span class="avatar ${c.away ? "off" : ""}">${esc(initials(c.name))}</span>
+      return `<a class="row" href="#/client/${c.id}" style="align-items:flex-start;padding:14px 16px"><span class="avatar">${esc(initials(c.name))}</span>
         <span class="grow"><span class="t" style="font-size:17px;font-weight:700">${esc(c.name)}</span>${lines.join("")}</span>
         <span style="display:flex;flex-direction:column;align-items:flex-end;gap:10px">${payBadge(c)}<span class="chev">${I.right}</span></span></a>`;
     }).join("") : '<div class="empty">Никого не найдено</div>';
