@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "120";
+const VERSION = "121";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1452,13 +1452,22 @@ function mountEditor(el, person, dayHint) {
   let days = baseDays;
   const setDays = () => { days = [...new Set([...baseDays, ...(E.program ? E.program.exercises.map((x) => x.day).filter(Boolean) : [])])].sort((a, b) => a - b); };
   const dayOf = (x) => (x.day && days.includes(x.day) ? x.day : days[0]);
-  const pick = () => [...person.programs].sort((a, b) => String(b.last_used || "").localeCompare(String(a.last_used || "")))[0] || null;
+  // While the app stays open, the system and day last opened for this person come back (not reset to the default).
+  const memK = (k) => `w${k}:${person.client_id}`;
+  const ss = { get: (k) => { try { return sessionStorage.getItem(memK(k)); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(memK(k), String(v)); } catch {} } };
+  let restoreDay = Number(ss.get("Day")) || 0;
+  const pick = () => person.programs.find((p) => p.id === Number(ss.get("Prog"))) || [...person.programs].sort((a, b) => String(b.last_used || "").localeCompare(String(a.last_used || "")))[0] || null;
   const load = async (pid) => {
     E.program = pid ? await run(() => api("program_get", { id: pid })) : null;
     setDays();
     const cnt = (d) => E.program ? E.program.exercises.filter((x) => dayOf(x) === d).length : 0;
     E.day = dayHint && days.includes(dayHint) && (!E.program || cnt(dayHint)) ? dayHint : (days.find((d) => cnt(d)) || (dayHint && days.includes(dayHint) ? dayHint : days[0]));
+    if (restoreDay && days.includes(restoreDay)) E.day = restoreDay;
+    restoreDay = 0;
+    if (pid) ss.set("Prog", pid);
+    ss.set("Day", E.day);
     draw();
+    restoreWeightsScroll();
   };
   // Saves run one after another: two overlapping saves of one program used to clash on the server.
   E.queue = Promise.resolve();
@@ -1508,7 +1517,7 @@ function mountEditor(el, person, dayHint) {
       if (r) { person.programs.push({ id: r.id, name: v, last_used: new Date().toISOString() }); load(r.id); }
     };
     if (!pr) return;
-    el.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => { E.day = Number(b.dataset.d); draw(); });
+    el.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => { E.day = Number(b.dataset.d); ss.set("Day", E.day); draw(); });
     el.querySelector("[data-progmenu]").onclick = () => {
       const sh = openSheet(`${sheetHead(pr.name)}<div class="stack"><button class="btn soft block" data-a="ren">Переименовать</button><button class="btn soft block" data-a="copy">Сделать копию</button><button class="btn danger block" data-a="del">Удалить систему</button></div>`);
       sh.querySelector('[data-a="ren"]').onclick = async () => { closeSheet(); const v = await promptSheet("Название системы", pr.name); if (v && await run(() => api("program_rename", { id: pr.id, name: v }), "Сохранено")) { pr.name = v; person.programs.find((p) => p.id === pr.id).name = v; draw(); } };
@@ -1560,6 +1569,19 @@ function mountEditor(el, person, dayHint) {
   return E;
 }
 
+// Weights page scroll is kept while the app is open, so coming back lands on the same exercise.
+const scroller = () => (STANDALONE ? $app : document.scrollingElement || document.documentElement);
+let wScrollWanted = null;
+function restoreWeightsScroll() {
+  if (wScrollWanted == null || document.body.dataset.page !== "weights") return;
+  const y = wScrollWanted; wScrollWanted = null;
+  requestAnimationFrame(() => { scroller().scrollTop = y; });
+}
+(STANDALONE ? $app : window).addEventListener("scroll", () => {
+  if (document.body.dataset.page !== "weights" || wScrollWanted != null) return;
+  const c = storeGet("wClient"); if (!c) return;
+  try { sessionStorage.setItem("wScroll", c + ":" + Math.round(scroller().scrollTop)); } catch {}
+}, { passive: true });
 // Weights tab: pick a client, edit their system
 async function weightsScreen(cid) {
   loading();
@@ -1569,6 +1591,7 @@ async function weightsScreen(cid) {
   let sel = cid || Number(storeGet("wClient")) || 0;
   if (!list.some((c) => c.id === sel)) sel = list[0] ? list[0].id : 0;
   if (sel) storeSet("wClient", sel);
+  try { const m = (sessionStorage.getItem("wScroll") || "").split(":"); wScrollWanted = Number(m[0]) === sel && Number(m[1]) > 0 ? Number(m[1]) : null; } catch { wScrollWanted = null; }
   const cur = list.find((c) => c.id === sel);
   const wtab = storeGet("wTab") === "progress" ? "progress" : "program";
   const short = (n) => { const p = n.split(" "); return p[0] + (p[1] && /^[A-Za-zА-Яа-яЁё]/.test(p[1]) ? " " + p[1][0] + "." : ""); };
