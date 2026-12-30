@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "122";
+const VERSION = "123";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -1818,9 +1818,11 @@ async function settingsScreen() {
   const me = st && await run(() => api("me"));
   if (!st || !me) return;
   const p = { ...st.prices }, wh = me.settings.work_hours;
-  const inp = (k) => `<label style="display:flex;align-items:center;gap:4px;height:46px;padding:0 12px;border-radius:14px;border:1.5px solid var(--line);background:var(--card2)"><input inputmode="numeric" data-price="${k}" value="${p[k]}" aria-label="Цена" style="width:56px;border:none;background:transparent;font-size:18px;font-weight:800;text-align:right;outline:none"><span class="muted">€</span></label>`;
+  const inp = (k) => `<label style="display:flex;align-items:center;gap:4px;height:46px;padding:0 12px;border-radius:14px;border:1.5px solid var(--line);background:var(--card2)"><input inputmode="numeric" data-price="${k}" value="${p[k] ?? ""}" aria-label="Цена" style="width:56px;border:none;background:transparent;font-size:18px;font-weight:800;text-align:right;outline:none"><span class="muted">€</span></label>`;
   const rows = [["1x", "Зал · 1 раз в неделю", st.counts["1x"] || 0], ["2x", "Зал · 2 раза в неделю", st.counts["2x"]], ["3x", "Зал · 3 раза в неделю", st.counts["3x"]], ["online", "Онлайн-ведение", st.counts.online], ["nutrition", "Питание (доплата)", st.counts.nutrition]];
+  const off = !!me.settings.notify_paused;
   $app.innerHTML = `<div class="screen">${subTitle("Настройки")}
+    <div class="card"><button class="switch-row" id="notif" role="switch" aria-checked="${!off}"><span class="grow"><b>Уведомления бота</b><span class="muted" style="font-size:14px">${off ? "Выключены — бот молчит: ни клиентам, ни вам" : "Включены — напоминания клиентам и вам"}</span></span><span class="switch ${off ? "" : "on"}"></span></button></div>
     <div class="sec" style="margin-top:4px"><h2>Тарифы</h2><span class="muted">в месяц</span></div>
     <div class="list">${rows.map(([k, t, n]) => `<div class="row"><span class="grow"><span class="t">${t}</span><span class="s green">${plural(n, "клиент", "клиента", "клиентов")}</span></span>${inp(k)}</div>`).join("")}
       <div class="row"><span class="grow"><span class="t">Пакет · 8 тренировок</span><span class="s">${plural(st.counts.pack, "клиент", "клиента", "клиентов")}</span></span>${inp("pack8")}</div>
@@ -1843,6 +1845,12 @@ async function settingsScreen() {
     });
     if (bad) return toast("Время пишите так: 08:00, 09:30");
     if (await run(() => api("settings_save", { prices, work_hours, rules: document.getElementById("rules").value }), "Сохранено")) { sched.data = null; settingsScreen(); }
+  };
+  // One switch turns off everything the bot sends by itself, and back on.
+  document.getElementById("notif").onclick = async () => {
+    const q = off ? "Включить уведомления? Клиентам и вам снова будут приходить напоминания." : "Выключить все уведомления? Бот перестанет писать и клиентам, и вам, пока не включите.";
+    if (!(await confirmSheet(q, off ? "Включить" : "Выключить", !off))) return;
+    if (await run(() => api("settings_save", { notify_paused: !off }), off ? "Уведомления включены" : "Уведомления выключены")) settingsScreen();
   };
 }
 

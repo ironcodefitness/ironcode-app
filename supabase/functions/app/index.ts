@@ -135,13 +135,15 @@ async function tg(method: string, payload: Record<string, unknown>) {
 function appButton(settings: any, text = "Открыть приложение") {
   return { inline_keyboard: [[{ text, web_app: { url: settings.app_url } }]] };
 }
+// «Уведомления» switch in the trainer's settings: while off, the bot sends nothing on its own (to clients or to the trainer).
+async function paused() { const s = await getSettings(); return !!s.notify_paused; }
 async function sendToClient(client: any, text: string, kind: string, extra: Record<string, unknown> = {}) {
   await db.from("notifications").insert({ client_id: client.id, kind, text });
-  if (client.tg_id) await tg("sendMessage", { chat_id: client.tg_id, text, ...extra });
+  if (client.tg_id && !(await paused())) await tg("sendMessage", { chat_id: client.tg_id, text, ...extra });
 }
 async function sendToTrainer(text: string, extra: Record<string, unknown> = {}) {
   const s = await getSettings();
-  if (s.trainer_tg_id) await tg("sendMessage", { chat_id: s.trainer_tg_id, text, ...extra });
+  if (s.trainer_tg_id && !s.notify_paused) await tg("sendMessage", { chat_id: s.trainer_tg_id, text, ...extra });
 }
 function attendButtons(pid: number) {
   return { inline_keyboard: [[{ text: "Не приду", callback_data: `att:${pid}:no` }]] };
@@ -333,6 +335,11 @@ async function runCron() {
       .eq("status", "planned").eq("trainings.day", day).eq("clients.status", "active").eq("clients.is_self", false)))
       .sort((a: any, b: any) => a.trainings.time.localeCompare(b.trainings.time));
 
+  // While notifications are switched off, no reminders are made at all (nothing piles up to be sent later).
+  if (s.notify_paused) {
+    await db.from("login_codes").delete().lt("created_at", new Date(Date.now() - 3600_000).toISOString());
+    return { ok: true, paused: true };
+  }
   // Morning: "today" reminders with the payment note.
   if (now.hour >= 8 && now.hour < 13) {
     for (const p of await listFor(today) as any[]) {
@@ -642,7 +649,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
   const today = madridNow().date;
   switch (action) {
     case "me":
-      return { role: "trainer", bot_username: s.bot_username, name: s.trainer_name, settings: { prices: s.prices, work_hours: s.work_hours, group_max: s.group_max, rules: s.rules }, today };
+      return { role: "trainer", bot_username: s.bot_username, name: s.trainer_name, settings: { prices: s.prices, work_hours: s.work_hours, group_max: s.group_max, rules: s.rules, notify_paused: !!s.notify_paused }, today };
 
     case "schedule": {
       const from = String(b.from ?? today), to = String(b.to ?? addDays(today, 6));
@@ -1065,6 +1072,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       if (b.work_hours) patch.work_hours = b.work_hours;
       if (b.group_max) patch.group_max = Number(b.group_max);
       if (typeof b.rules === "string" && b.rules.trim()) patch.rules = b.rules.trim();
+      if (typeof b.notify_paused === "boolean") patch.notify_paused = b.notify_paused;
       await q(db.from("settings").update(patch).eq("id", 1));
       return { ok: true };
     }
