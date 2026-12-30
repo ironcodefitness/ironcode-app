@@ -4,7 +4,7 @@
 const API = "https://csrxzonnwzdwvfldomkp.supabase.co/functions/v1/app";
 const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
 const LOGO = "icons/icon-192.png";
-const VERSION = "121";
+const VERSION = "122";
 const TRAINER_CHAT = "https://t.me/eduardvlc";
 
 const DOW_SHORT = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -705,7 +705,7 @@ function payBadge(c) {
 // so a prepaid client returns to "paying" by himself when his last paid month comes.
 function billingMonthOf(today) { return Number(today.slice(8, 10)) >= 20 ? shiftMonth(today.slice(0, 7), 1) : today.slice(0, 7); }
 function isAhead(c) { return isMonthlyTariff(c) && c.pay && c.pay.state === "ok" && c.pay.until && c.pay.until > billingMonthOf(state.today); }
-function isMonthlyTariff(c) { return c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online"; }
+function isMonthlyTariff(c) { return c.tariff === "1x" || c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online"; }
 function groupPeople(list) {
   const all = list.filter((c) => c.status === "active" && c.tariff !== "trial");
   const free = all.filter((c) => c.tariff === "free" || c.tariff === "none");
@@ -721,7 +721,7 @@ async function clientsScreen() {
   const cs = data.clients;
   const F = [
     ["all", "Все", () => true], ["paying", "Платят", (c) => groupPeople([c]).paying.length > 0], ["ahead", "Наперёд", isAhead], ["unpaid", "Не оплатили", (c) => c.pay && c.pay.state === "expired"], ["new", "Новые", (c) => c.status === "new" || (c.linked && !c.form_done)],
-    ["3x", "3 р/нед", (c) => c.tariff === "3x"], ["2x", "2 р/нед", (c) => c.tariff === "2x"], ["online", "Онлайн", (c) => c.tariff === "online"],
+    ["3x", "3 р/нед", (c) => c.tariff === "3x"], ["2x", "2 р/нед", (c) => c.tariff === "2x"], ["1x", "1 р/нед", (c) => c.tariff === "1x"], ["online", "Онлайн", (c) => c.tariff === "online"],
     ["pack", "Пакет", (c) => c.tariff === "pack"], ["free", "Бесплатно", (c) => c.tariff === "free"], ["trial", "Новички", (c) => c.tariff === "trial"],
     ["nutrition", "Питание", (c) => c.nutrition], ["away", "Отсутствуют", (c) => c.away],
   ].filter(([k, , f], i) => i === 0 || cs.some(f) || k === clientsUi.filter);
@@ -760,7 +760,7 @@ async function clientsScreen() {
 }
 function addClientSheet() {
   let tariff = "3x";
-  const T = [["3x", "3 р/нед"], ["2x", "2 р/нед"], ["online", "Онлайн"], ["pack", "Пакет"], ["free", "Бесплатно"]];
+  const T = [["3x", "3 р/нед"], ["2x", "2 р/нед"], ["1x", "1 р/нед"], ["online", "Онлайн"], ["pack", "Пакет"], ["free", "Бесплатно"]];
   const sh = openSheet(`${sheetHead("Новый клиент")}<label class="field"><span>Имя и фамилия</span><input class="input" id="nm" placeholder="Например: Вася Петров"></label>
     <div class="field"><span>Тариф</span><div class="chips wrap" id="tr">${T.map(([k, t]) => `<button class="chip ${k === tariff ? "on" : ""}" data-t="${k}">${t}</button>`).join("")}</div></div>
     <button class="btn block" style="margin-top:16px" id="ok">Добавить</button>
@@ -807,7 +807,7 @@ async function clientCard(id, tab, quiet) {
   let body = "";
   if (tab === "profile") {
     const st = d.stats;
-    const T = [["2x", "2 р/нед", P["2x"] + " €"], ["3x", "3 р/нед", P["3x"] + " €"], ["online", "Онлайн", P.online + " €"], ["pack8", "Пакет 8 трен.", P.pack8 + " €"], ["pack12", "Пакет 12 трен.", P.pack12 + " €"], ["free", "Бесплатно", "0 €"]];
+    const T = [["1x", "1 р/нед", (P["1x"] ?? 150) + " €"], ["2x", "2 р/нед", P["2x"] + " €"], ["3x", "3 р/нед", P["3x"] + " €"], ["online", "Онлайн", P.online + " €"], ["pack8", "Пакет 8 трен.", P.pack8 + " €"], ["pack12", "Пакет 12 трен.", P.pack12 + " €"], ["free", "Бесплатно", "0 €"]];
     const curT = c.tariff === "pack" ? "pack" + c.pack_size : c.tariff; // the two packs are two separate tariffs on screen
     body = `<div class="card"><b style="font-size:17px">Статистика</b><div class="kv" style="margin-top:12px">
         <div><b>${st.done}</b><span>провёл</span></div><div><b style="color:${st.missed ? "var(--red-text)" : "inherit"}">${st.missed}</b><span>не пришёл</span></div>
@@ -1819,7 +1819,7 @@ async function settingsScreen() {
   if (!st || !me) return;
   const p = { ...st.prices }, wh = me.settings.work_hours;
   const inp = (k) => `<label style="display:flex;align-items:center;gap:4px;height:46px;padding:0 12px;border-radius:14px;border:1.5px solid var(--line);background:var(--card2)"><input inputmode="numeric" data-price="${k}" value="${p[k]}" aria-label="Цена" style="width:56px;border:none;background:transparent;font-size:18px;font-weight:800;text-align:right;outline:none"><span class="muted">€</span></label>`;
-  const rows = [["2x", "Зал · 2 раза в неделю", st.counts["2x"]], ["3x", "Зал · 3 раза в неделю", st.counts["3x"]], ["online", "Онлайн-ведение", st.counts.online], ["nutrition", "Питание (доплата)", st.counts.nutrition]];
+  const rows = [["1x", "Зал · 1 раз в неделю", st.counts["1x"] || 0], ["2x", "Зал · 2 раза в неделю", st.counts["2x"]], ["3x", "Зал · 3 раза в неделю", st.counts["3x"]], ["online", "Онлайн-ведение", st.counts.online], ["nutrition", "Питание (доплата)", st.counts.nutrition]];
   $app.innerHTML = `<div class="screen">${subTitle("Настройки")}
     <div class="sec" style="margin-top:4px"><h2>Тарифы</h2><span class="muted">в месяц</span></div>
     <div class="list">${rows.map(([k, t, n]) => `<div class="row"><span class="grow"><span class="t">${t}</span><span class="s green">${plural(n, "клиент", "клиента", "клиентов")}</span></span>${inp(k)}</div>`).join("")}

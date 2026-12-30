@@ -83,8 +83,8 @@ function priceOf(c: any, prices: any) {
   else base = prices[c.tariff] ?? 0;
   return base + (c.nutrition ? prices.nutrition : 0);
 }
-const TARIFF_LABEL: Record<string, string> = { "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок", none: "Без абонемента" };
-const isMonthly = (c: any) => c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online";
+const TARIFF_LABEL: Record<string, string> = { "1x": "1 р/нед", "2x": "2 р/нед", "3x": "3 р/нед", online: "Онлайн", pack: "Пакет", free: "Бесплатно", trial: "Новичок", none: "Без абонемента" };
+const isMonthly = (c: any) => c.tariff === "1x" || c.tariff === "2x" || c.tariff === "3x" || c.tariff === "online";
 // Month ("YYYY-MM") up to which a client has paid without gaps, counting from the current month.
 // If the current month is not paid, the latest paid month before it (so the client shows as unpaid).
 async function paidUntilMap(clientIds?: number[]) {
@@ -257,7 +257,7 @@ async function isPaid(clientId: number, period: string) {
 
 // Payment line for a client on a given training day, or "".
 async function paymentNote(client: any, day: string, time: string, prices: any) {
-  if (client.tariff === "2x" || client.tariff === "3x") {
+  if (client.tariff === "1x" || client.tariff === "2x" || client.tariff === "3x") {
     const next = nextMonth(monthOf(day));
     if (await isLastOfMonth(client.id, day, time) && !(await isPaid(client.id, next))) {
       return `Сегодня оплата абонемента за ${monthName(next)}.`;
@@ -516,7 +516,7 @@ async function setAttendance(tgId: number, pid: number, value: "yes" | "no") {
   const when = `${humanDay(p.trainings.day)}, ${p.trainings.time}`;
   await sendToTrainer(`${p.clients.name} отметил: ${value === "yes" ? "придёт" : "не придёт"} — ${when}.`);
   let message = value === "yes" ? `Отлично, ждём тебя: ${when}.` : `Понял, тренер получил уведомление: ${when}.`;
-  if (value === "no" && (p.clients.tariff === "2x" || p.clients.tariff === "3x")) {
+  if (value === "no" && (p.clients.tariff === "1x" || p.clients.tariff === "2x" || p.clients.tariff === "3x")) {
     const next = nextMonth(monthOf(p.trainings.day));
     const m = monthOf(p.trainings.day);
     const rest = (await clientTrainings(p.client_id, p.trainings.day, `${m}-31`)).filter((t: any) => t.attendance !== "no" && t.status === "planned");
@@ -653,7 +653,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       const unpaidFor = (p: any, day: string) => {
         const c = p.clients ?? {};
         if (c.tariff === "pack") return c.pack_left <= 0;
-        if (c.tariff === "2x" || c.tariff === "3x") { const u = pu.get(p.client_id); return !u || u < monthOf(day); }
+        if (c.tariff === "1x" || c.tariff === "2x" || c.tariff === "3x") { const u = pu.get(p.client_id); return !u || u < monthOf(day); }
         return false;
       };
       const trainings = rows.map((t: any) => {
@@ -860,7 +860,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
     }
 
     case "client_update": {
-      const TARIFFS = ["2x", "3x", "online", "pack", "free", "trial", "none"];
+      const TARIFFS = ["1x", "2x", "3x", "online", "pack", "free", "trial", "none"];
       if ("tariff" in (b.fields ?? {}) && !TARIFFS.includes(b.fields.tariff)) fail(400, "Неизвестный тариф");
       const allowed = ["name", "status", "tariff", "nutrition", "pack_size", "pack_left", "away_note", "note_pin", "note_pin_at", "custom_price"];
       const patch: any = {};
@@ -1074,7 +1074,7 @@ async function trainerAction(action: string, b: any, s: any): Promise<any> {
       const count = (f: (c: any) => boolean) => clients.filter(f).length;
       return {
         prices: s.prices,
-        counts: { "2x": count((c) => c.tariff === "2x"), "3x": count((c) => c.tariff === "3x"), online: count((c) => c.tariff === "online"), pack: count((c) => c.tariff === "pack"), free: count((c) => c.tariff === "free"), nutrition: count((c) => c.nutrition) },
+        counts: { "1x": count((c) => c.tariff === "1x"), "2x": count((c) => c.tariff === "2x"), "3x": count((c) => c.tariff === "3x"), online: count((c) => c.tariff === "online"), pack: count((c) => c.tariff === "pack"), free: count((c) => c.tariff === "free"), nutrition: count((c) => c.nutrition) },
         total: clients.reduce((a: number, c: any) => a + priceOf(c, s.prices), 0),
       };
     }
